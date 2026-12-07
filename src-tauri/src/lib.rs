@@ -93,25 +93,26 @@ pub fn run() {
                     Ok(url) => startup_log(&format!("initial webview url: {url}")),
                     Err(e) => startup_log(&format!("initial webview url unavailable: {e}")),
                 }
-                // Native menu bar (Windows/Linux) so the app has the same
-                // discoverable entry points as Joplin's Tools > Synchronise.
+                // Native menu bar so the app has the same discoverable entry
+                // points as Joplin's Tools > Synchronise. This must be an
+                // APP-WIDE menu: `WebviewWindow::set_menu` is a no-op on macOS
+                // (Tauri documents it as unsupported there), which used to
+                // leave the Mac build with no menu bar at all while the log
+                // still claimed "installed". `App::set_menu` works on both
+                // platforms: Windows/Linux attach it to the window, macOS sets
+                // NSApplication.mainMenu.
                 let menu_result = (|| -> tauri::Result<()> {
                     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
                     let m = app.app_handle();
+
+                    // All menu ids are stable across platforms: the frontend
+                    // routes them through `menu://action` and must not change.
                     let new_note = MenuItem::with_id(
                         m,
                         "file_new_note",
-                        "新建笔记(&N)",
+                        "新建笔记",
                         true,
                         None::<&str>,
-                    )?;
-                    let sep1 = PredefinedMenuItem::separator(m)?;
-                    let quit = MenuItem::with_id(m, "file_quit", "退出(&Q)", true, None::<&str>)?;
-                    let file_menu = Submenu::with_items(
-                        m,
-                        "文件(&F)",
-                        true,
-                        &[&new_note, &sep1, &quit],
                     )?;
 
                     // View > Mode: raw Markdown source and the WYSIWYG editor.
@@ -119,25 +120,14 @@ pub fn run() {
                     // action id stays `view_wysiwyg` so the behaviour is the
                     // same one the frontend already handles.
                     let view_source =
-                        MenuItem::with_id(m, "view_source", "源码(&S)", true, None::<&str>)?;
-                    let view_wysiwyg = MenuItem::with_id(
-                        m,
-                        "view_wysiwyg",
-                        "打字机(&W)",
-                        true,
-                        None::<&str>,
-                    )?;
-                    let view_menu = Submenu::with_items(
-                        m,
-                        "视图(&V)",
-                        true,
-                        &[&view_source, &view_wysiwyg],
-                    )?;
+                        MenuItem::with_id(m, "view_source", "源码", true, None::<&str>)?;
+                    let view_wysiwyg =
+                        MenuItem::with_id(m, "view_wysiwyg", "打字机", true, None::<&str>)?;
 
                     let sync_now = MenuItem::with_id(
                         m,
                         "tools_sync_now",
-                        "立即同步(&S)",
+                        "立即同步",
                         true,
                         None::<&str>,
                     )?;
@@ -158,27 +148,90 @@ pub fn run() {
                     // No "import from the local Joplin profile" entry: WebDAV
                     // is the only data source, so a sync is the only way data
                     // enters this application.
-                    let sep2 = PredefinedMenuItem::separator(m)?;
+                    let sep = PredefinedMenuItem::separator(m)?;
                     let tools_menu = Submenu::with_items(
                         m,
-                        "工具(&T)",
+                        "工具",
                         true,
-                        &[&sync_now, &sync_preview, &sep2, &sync_settings],
+                        &[&sync_now, &sync_preview, &sep, &sync_settings],
                     )?;
 
-                    let about = MenuItem::with_id(m, "help_about", "关于 Joplin RS", true, None::<&str>)?;
-                    let help_menu = Submenu::with_items(m, "帮助(&H)", true, &[&about])?;
+                    let about =
+                        MenuItem::with_id(m, "help_about", "关于 Joplin RS", true, None::<&str>)?;
 
-                    let menu = Menu::with_items(
-                        m,
-                        &[&file_menu, &view_menu, &tools_menu, &help_menu],
-                    )?;
-                    window.set_menu(menu)?;
+                    #[cfg(target_os = "macos")]
+                    let menu = {
+                        // macOS: the first submenu is the app menu (shown as
+                        // "Joplin RS" next to the Apple icon). AppKit expects
+                        // About and Quit to live there, not under 文件/帮助.
+                        // Keep our own ids so the existing frontend handlers
+                        // still drive the custom About dialog and clean exit.
+                        let app_sep1 = PredefinedMenuItem::separator(m)?;
+                        let services = PredefinedMenuItem::services(m, None)?;
+                        let app_sep2 = PredefinedMenuItem::separator(m)?;
+                        let quit = MenuItem::with_id(
+                            m,
+                            "file_quit",
+                            "退出 Joplin RS",
+                            true,
+                            None::<&str>,
+                        )?;
+                        let app_menu = Submenu::with_items(
+                            m,
+                            "Joplin RS",
+                            true,
+                            &[&about, &app_sep1, &services, &app_sep2, &quit],
+                        )?;
+                        let file_menu = Submenu::with_items(m, "文件", true, &[&new_note])?;
+                        let view_menu =
+                            Submenu::with_items(m, "视图", true, &[&view_source, &view_wysiwyg])?;
+                        Menu::with_items(
+                            m,
+                            &[&app_menu, &file_menu, &view_menu, &tools_menu],
+                        )?
+                    };
+
+                    #[cfg(not(target_os = "macos"))]
+                    let menu = {
+                        let quit = MenuItem::with_id(
+                            m,
+                            "file_quit",
+                            "退出(&Q)",
+                            true,
+                            None::<&str>,
+                        )?;
+                        let file_sep = PredefinedMenuItem::separator(m)?;
+                        let file_menu = Submenu::with_items(
+                            m,
+                            "文件(&F)",
+                            true,
+                            &[&new_note, &file_sep, &quit],
+                        )?;
+                        let view_menu = Submenu::with_items(
+                            m,
+                            "视图(&V)",
+                            true,
+                            &[&view_source, &view_wysiwyg],
+                        )?;
+                        let help_menu =
+                            Submenu::with_items(m, "帮助(&H)", true, &[&about])?;
+                        Menu::with_items(
+                            m,
+                            &[&file_menu, &view_menu, &tools_menu, &help_menu],
+                        )?
+                    };
+
+                    // App-level: on Windows/Linux this also assigns the menu
+                    // to every window that has no explicit menu of its own.
+                    app.set_menu(menu)?;
                     Ok(())
                 })();
                 if let Err(e) = menu_result {
                     startup_log(&format!("native menu unavailable: {e}"));
                 } else {
+                    #[cfg(target_os = "macos")]
+                    startup_log("native menu installed (Joplin RS / 文件 / 视图 / 工具)");
+                    #[cfg(not(target_os = "macos"))]
                     startup_log("native menu installed (文件 / 视图 / 工具 / 帮助)");
                 }
             } else {
