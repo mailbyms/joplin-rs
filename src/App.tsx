@@ -119,6 +119,10 @@ export default function App() {
   // "已获取条目：1/1。已新建本地条目：1。已完成".
   const [syncFeed, setSyncFeed] = useState<string[]>([]);
   const lastSyncPhase = useRef("");
+  // Armed only by the *startup* sync-status read, consumed exactly once by the
+  // effect below. Saving settings later refreshes syncStatus as well, and must
+  // not fire a surprise sync.
+  const startupSyncWanted = useRef(false);
   // Folder creation used to call window.prompt(), which WebView2 renders as a
   // native dialog titled "tauri.localhost 显示". Keep it inside the app instead.
   const [folderDraft, setFolderDraft] = useState<{
@@ -228,7 +232,16 @@ export default function App() {
           await loadShell();
           await refreshNotes();
         }
-        void api.syncStatus().then(setSyncStatus).catch(() => {});
+        void api
+          .syncStatus()
+          .then((next) => {
+            setSyncStatus(next);
+            // A configured target means a sync is possible right now, so the
+            // app should refresh itself instead of waiting for the interval
+            // timer or a manual click.
+            if (next.configured) startupSyncWanted.current = true;
+          })
+          .catch(() => {});
       } catch (e) {
         setError(String(e));
       }
@@ -769,6 +782,16 @@ export default function App() {
       done?.();
     };
   }, []);
+
+  // Startup sync: once the shell is up and the startup read says a target is
+  // configured, do what one click on the sidebar button does. Runs at most
+  // once per launch, independent of the interval-based auto sync below.
+  useEffect(() => {
+    if (!startupSyncWanted.current) return;
+    if (!bootstrap?.ok || !syncStatus || syncBusy) return;
+    startupSyncWanted.current = false;
+    if (syncStatus.configured) void runSync(false);
+  }, [bootstrap?.ok, syncStatus, syncBusy, runSync]);
 
   useEffect(() => {
     if (!syncStatus?.autoSync || !syncStatus.configured) return;
