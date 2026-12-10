@@ -22,6 +22,11 @@ import "@milkdown/crepe/theme/classic.css";
 import { EditorView } from "@codemirror/view";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
+import { parserCtx } from "@milkdown/kit/core";
+import type { Ctx } from "@milkdown/kit/ctx";
+import type { Node } from "@milkdown/kit/prose/model";
+import { Plugin, PluginKey, TextSelection } from "@milkdown/kit/prose/state";
+import { $prose } from "@milkdown/kit/utils";
 import { api } from "../api";
 import { createResourceFromFile, resourceDataUrl } from "../attachments";
 
@@ -117,6 +122,125 @@ function canonicalEditorMarkdown(markdown: string): string {
     lines.push(line);
   }
   return lines.join("\n");
+}
+
+/**
+ * `mdast-util-to-markdown` escapes every backtick that ends up in a text node
+ * (`` becomes `` \`\` ``). The escape is *correct* for literal backticks that
+ * could otherwise pair up into a code span, but it is also what the user sees
+ * in 源码 mode and in the `.md` synced to the server: type two backticks, get
+ * `\`\`` back, and it looks like the format was never recognised at all.
+ *
+ * Relax the escapes only when the relaxed text re-parses to exactly the same
+ * document, so the cases that genuinely need the escape keep it. This runs on
+ * every markdown update, hence the cheap `\\`` pre-check.
+ */
+function relaxBacktickEscapes(markdown: string, ctx: Ctx): string {
+  if (!markdown.includes("\\`")) return markdown;
+  const relaxed = markdown.replace(/\\`/g, "`");
+  try {
+    const parse = ctx.get(parserCtx);
+    if (parse(relaxed).eq(parse(markdown))) return relaxed;
+  } catch {
+    // A parser that refuses the relaxed text simply keeps the escaped form.
+  }
+  return markdown;
+}
+
+/** Character at `pos`, or "" at a document or text-block edge. */
+function charAt(doc: Node, pos: number): string {
+  if (pos < 0 || pos >= doc.content.size) return "";
+  return doc.textBetween(pos, pos + 1, "\n", "\n");
+}
+
+/** Position of the backtick that opened the span ending at `from`, if any. */
+function openingBacktick(doc: Node, from: number): number | null {
+  const start = doc.resolve(from).start();
+  for (let pos = from - 1; pos >= start; pos -= 1) {
+    if (charAt(doc, pos) === "`") return pos;
+  }
+  return null;
+}
+
+/**
+ * Typora-style backtick pairing. ProseMirror's own input rule only fires once a
+ * *closing* backtick arrives, so an opening run stays literal text, gets
+ * escaped by the serialiser, and the note ends up with `\`\`` in it. Typing a
+ * backtick now inserts the closing one immediately and puts the caret between
+ * them, so ` + x + ` becomes inline code by simply typing the text.
+ *
+ * Inside an existing code span a backtick is content and is inserted literally;
+ * the closing delimiter is stepped over rather than inserted twice; Backspace
+ * removes an empty pair in one go.
+ */
+function backtickPairing(): Plugin {
+  return new Plugin({
+    key: new PluginKey("joplin-rs-backtick-pairing"),
+    props: {
+      handleTextInput(view, from, to, text) {
+        if (text !== "`") return false;
+        const { state } = view;
+        const inlineCode = state.schema.marks.inlineCode;
+        if (!inlineCode) return false;
+        // A backtick inside a code span is content, not a delimiter.
+        if (from > 0 && state.doc.rangeHasMark(from - 1, from, inlineCode)) {
+          return false;
+        }
+
+        if (from === to) {
+          const next = charAt(state.doc, from);
+          if (next === "`") {
+            const prev = charAt(state.doc, from - 1);
+            if (prev !== "`") {
+              // Closing an auto-inserted pair: "`x|`" becomes code("x").
+              const open = openingBacktick(state.doc, from);
+              if (open !== null) {
+                const inner = state.doc.textBetween(open + 1, from, "\n");
+                if (inner) {
+                  const node = state.schema.text(inner, [inlineCode.create()]);
+                  const tr = state.tr.replaceWith(open, from + 1, node);
+                  tr.setSelection(TextSelection.create(tr.doc, open + inner.length));
+                  view.dispatch(tr);
+                  return true;
+                }
+              }
+            }
+            // Empty pair: step over the closing delimiter instead of nesting
+            // another one inside it.
+            view.dispatch(
+              state.tr.setSelection(TextSelection.create(state.doc, from + 1)),
+            );
+            return true;
+          }
+          // Growing an existing run — the user is typing ``` for a fence.
+          // Pairing here would turn three backticks into four and the fence
+          // input rule would leave one behind inside the code block.
+          if (charAt(state.doc, from - 1) === "`") return false;
+        }
+
+        if (from !== to) {
+          view.dispatch(state.tr.addMark(from, to, inlineCode.create()));
+          return true;
+        }
+
+        const tr = state.tr.insertText("``", from);
+        tr.setSelection(TextSelection.create(tr.doc, from + 1));
+        view.dispatch(tr);
+        return true;
+      },
+      handleKeyDown(view, event) {
+        if (event.key !== "Backspace") return false;
+        const { state } = view;
+        const { from, empty } = state.selection;
+        if (!empty) return false;
+        if (charAt(state.doc, from - 1) !== "`" || charAt(state.doc, from) !== "`") {
+          return false;
+        }
+        view.dispatch(state.tr.delete(from - 1, from + 1));
+        return true;
+      },
+    },
+  });
 }
 
 /**
@@ -321,13 +445,18 @@ export default function WysiwygEditor({
       },
     });
 
+    // Registered next to Crepe's own plugins (must happen before `create()`).
+    // The inline-code input rule still runs first when it can match; this only
+    // fills the gap it leaves — an opening backtick with no closing one yet.
+    crepe.editor.use($prose(() => backtickPairing()));
+
     // `on` must be called before `create()`. The first markdownUpdated event
     // fires while the initial document is parsed; `ready` stays false until the
     // round-trip check has passed, so switching modes never rewrites a note.
     crepe.on((listener) => {
-      listener.markdownUpdated((_ctx, markdown) => {
+      listener.markdownUpdated((ctx, markdown) => {
         if (!ready || cancelled) return;
-        const next = canonicalEditorMarkdown(markdown);
+        const next = relaxBacktickEscapes(canonicalEditorMarkdown(markdown), ctx);
         if (next === lastMarkdown) return;
         lastMarkdown = next;
         onChangeRef.current(next);
@@ -374,7 +503,12 @@ export default function WysiwygEditor({
     };
 
     const afterCreate = () => {
-      const round = crepe.getMarkdown();
+      // Same relaxation as the save path, on both sides: a body saved before
+      // this change holds `\`\`` while the editor now serialises `` — comparing
+      // the raw strings would report a bogus "will normalise Markdown" notice
+      // (and the note would keep the escape until it was edited).
+      const round = relaxBacktickEscapes(crepe.getMarkdown(), crepe.editor.ctx);
+      const stored = relaxBacktickEscapes(value, crepe.editor.ctx);
       const issue = unsafeRoundTrip(value, round);
       if (issue) {
         setNotice(readonlyNotice(issue));
@@ -382,7 +516,7 @@ export default function WysiwygEditor({
       } else {
         if (
           canonicalEditorMarkdown(round).replace(/\r\n/g, "\n").trim() !==
-          canonicalEditorMarkdown(value).replace(/\r\n/g, "\n").trim()
+          canonicalEditorMarkdown(stored).replace(/\r\n/g, "\n").trim()
         ) {
           setNotice(
             "该视图会规范化 Markdown 排版（列表符号、空行等），内容不会丢失。",
