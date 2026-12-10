@@ -539,6 +539,15 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent-soft
   background: #f3f4f4; border: 1px solid #e7eaed; border-radius: 3px;
   padding: .1em .3em; color: #333;
 }
+/* A backtick pair is literal text until its closing delimiter is typed, so the
+   editor paints it as the chip it is about to become (see backtickPairing in
+   WysiwygEditor.tsx). Without this the pair reads as two stray characters —
+   the exact "the format was not recognised" impression the pairing fixes. */
+.wysiwyg-host .milkdown .ProseMirror .md-tick-chip {
+  font-family: "Cascadia Code", Consolas, monospace; font-size: .9em;
+  background: #f3f4f4; border-radius: 3px; color: #333;
+}
+.wysiwyg-host .milkdown .ProseMirror .md-tick { color: #c2c8cf; }
 :is(.markdown-body, .wysiwyg-host .milkdown .ProseMirror) pre {
   margin: .9em 0; padding: 12px 14px; background: #f8f8f8;
   border: 1px solid #e7eaed; border-radius: 3px; overflow-x: auto; line-height: 1.55;

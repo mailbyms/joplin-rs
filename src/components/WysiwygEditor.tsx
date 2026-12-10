@@ -26,6 +26,8 @@ import { parserCtx } from "@milkdown/kit/core";
 import type { Ctx } from "@milkdown/kit/ctx";
 import type { Node } from "@milkdown/kit/prose/model";
 import { Plugin, PluginKey, TextSelection } from "@milkdown/kit/prose/state";
+import type { EditorState, Transaction } from "@milkdown/kit/prose/state";
+import { Decoration, DecorationSet } from "@milkdown/kit/prose/view";
 import { $prose } from "@milkdown/kit/utils";
 import { api } from "../api";
 import { createResourceFromFile, resourceDataUrl } from "../attachments";
@@ -163,28 +165,165 @@ function openingBacktick(doc: Node, from: number): number | null {
 }
 
 /**
+ * The pair the pairing plugin just inserted is *literal text* — it only turns
+ * into an `inlineCode` mark once the closing backtick is typed. Rendering it as
+ * two grey ticks with a caret between them reads as "the format was not
+ * recognised", which is the whole complaint this feature exists to fix, so a
+ * decoration paints the pair as the code chip it is about to become. Nothing is
+ * added to the document: the decoration disappears the moment the pair resolves
+ * (or the caret leaves it), so the Markdown stays `` ` ` ``-free.
+ *
+ * Only the tracked pair is painted — a note that already contains literal
+ * backticks keeps looking like plain text.
+ */
+function pendingCodeChip(
+  state: EditorState,
+  pair: PendingPair | null,
+): DecorationSet | null {
+  if (!pair) return null;
+  const { from, to } = pair;
+  if (from < 0 || to >= state.doc.content.size) return null;
+  if (charAt(state.doc, from) !== "`" || charAt(state.doc, to) !== "`") return null;
+  if (state.doc.resolve(from).parent.type.spec.code) return null;
+
+  const decorations = [
+    Decoration.inline(from, to + 1, { class: "md-tick-chip" }),
+    Decoration.inline(from, from + 1, { class: "md-tick" }),
+    Decoration.inline(to, to + 1, { class: "md-tick" }),
+  ];
+  return DecorationSet.create(state.doc, decorations);
+}
+
+/**
  * Typora-style backtick pairing. ProseMirror's own input rule only fires once a
  * *closing* backtick arrives, so an opening run stays literal text, gets
  * escaped by the serialiser, and the note ends up with `\`\`` in it. Typing a
  * backtick now inserts the closing one immediately and puts the caret between
  * them, so ` + x + ` becomes inline code by simply typing the text.
  *
+ * The inserted pair is tracked in plugin state: while the caret is between the
+ * ticks the pair is painted as a code chip, and the moment the caret leaves it
+ * the pair is folded into a real `inlineCode` mark. That last step matters —
+ * without it, typing ` + text and then clicking away would leave literal ticks
+ * behind and the serialiser would save them as `\`text\``.
+ *
  * Inside an existing code span a backtick is content and is inserted literally;
- * the closing delimiter is stepped over rather than inserted twice; Backspace
- * removes an empty pair in one go.
+ * Backspace removes an empty pair in one go. A backtick typed into the empty
+ * pair is not a closing delimiter — it grows the pair to ``` so that the next
+ * Enter opens a fenced block.
  */
-function backtickPairing(): Plugin {
-  return new Plugin({
-    key: new PluginKey("joplin-rs-backtick-pairing"),
+type PendingPair = { from: number; to: number };
+
+/**
+ * Turn a pending pair into a real `inlineCode` mark (or drop it when empty).
+ *
+ * The pair can end up straddling a block boundary: pressing Enter between the
+ * ticks splits the paragraph first, leaving `` `abc `` in one block and the
+ * closing tick in the next. In that case only the part inside the first block
+ * can become code; the stray closing tick is removed so the note never keeps a
+ * lone backtick that the serialiser would escape.
+ */
+function foldPending(
+  state: EditorState,
+  pair: PendingPair,
+  key: PluginKey<PendingPair | null>,
+): Transaction | null {
+  const { from, to } = pair;
+  const mark = state.schema.marks.inlineCode;
+  if (!mark) return null;
+  if (charAt(state.doc, from) !== "`") return null;
+
+  const blockEnd = state.doc.resolve(from).end();
+  const crossesBlock = to > blockEnd;
+  const innerEnd = Math.min(to, blockEnd);
+  const inner = state.doc.textBetween(from + 1, innerEnd, "\n");
+  if (inner.includes("\n")) return null;
+
+  const tr = state.tr;
+  if (crossesBlock) {
+    // A tick pushed into the next block by Enter is a stray character.
+    tr.delete(to, to + 1);
+  }
+  if (inner) {
+    // Both delimiters go, not just the opening one: `abc` must become
+    // code("abc"), never code("abc") followed by a literal tick that the
+    // serialiser would escape as `\``.
+    const end = crossesBlock ? innerEnd : to + 1;
+    tr.replaceWith(from, end, state.schema.text(inner, [mark.create()]));
+  } else if (crossesBlock) {
+    tr.delete(from, from + 1);
+  } else {
+    tr.delete(from, to + 1);
+  }
+  tr.setMeta(key, null);
+  return tr;
+}
+
+function backtickPairing(): Plugin<PendingPair | null> {
+  const key = new PluginKey<PendingPair | null>("joplin-rs-backtick-pairing");
+  const pending = (state: EditorState) => key.getState(state);
+
+  return new Plugin<PendingPair | null>({
+    key,
+    state: {
+      init: () => null,
+      apply(tr, value) {
+        const meta = tr.getMeta(key) as PendingPair | null | undefined;
+        if (meta !== undefined) return meta;
+        if (!value) return null;
+        const from = tr.mapping.map(value.from, -1);
+        const to = tr.mapping.map(value.to, 1);
+        if (to - from < 1) return null;
+        if (charAt(tr.doc, from) !== "`") return null;
+        if (charAt(tr.doc, to) !== "`") return null;
+        return { from, to };
+      },
+    },
+    appendTransaction(_trs, _old, newState) {
+      const pair = pending(newState);
+      if (!pair) return null;
+      // Once the pair straddles two blocks the caret can no longer be "inside"
+      // it in any meaningful way — Enter has already committed the split.
+      const crosses = pair.to > newState.doc.resolve(pair.from).end();
+      const sel = newState.selection;
+      if (!crosses && sel.from > pair.from && sel.to <= pair.to) return null;
+      return foldPending(newState, pair, key);
+    },
     props: {
+      decorations(state) {
+        return pendingCodeChip(state, pending(state) ?? null);
+      },
+      handleDOMEvents: {
+        // Clicking into the title box moves the DOM focus without changing the
+        // ProseMirror selection, so `appendTransaction` never runs and the
+        // literal ticks would be serialised as `\`text\``. Fold on the way out.
+        blur(view) {
+          const pair = pending(view.state);
+          if (!pair) return false;
+          const tr = foldPending(view.state, pair, key);
+          if (tr) view.dispatch(tr);
+          return false;
+        },
+      },
       handleTextInput(view, from, to, text) {
         if (text !== "`") return false;
         const { state } = view;
         const inlineCode = state.schema.marks.inlineCode;
         if (!inlineCode) return false;
-        // A backtick inside a code span is content, not a delimiter.
+        // A backtick inside a code span is content, not a delimiter, and a code
+        // block holds no marks at all — only prose gets paired.
+        if (state.doc.resolve(from).parent.type.spec.code) return false;
         if (from > 0 && state.doc.rangeHasMark(from - 1, from, inlineCode)) {
-          return false;
+          // Insert it *with* the mark. At the very end of a code span the
+          // default insertion drops the mark, so the tick would land outside
+          // the span and be saved escaped as `\``. The stored mark keeps the
+          // text typed next inside the span as well.
+          const mark = inlineCode.create();
+          const tr = state.tr.insertText("`", from);
+          tr.addMark(from, from + 1, mark);
+          tr.setStoredMarks([mark]);
+          view.dispatch(tr);
+          return true;
         }
 
         if (from === to) {
@@ -200,19 +339,34 @@ function backtickPairing(): Plugin {
                   const node = state.schema.text(inner, [inlineCode.create()]);
                   const tr = state.tr.replaceWith(open, from + 1, node);
                   tr.setSelection(TextSelection.create(tr.doc, open + inner.length));
+                  tr.setMeta(key, null);
                   view.dispatch(tr);
                   return true;
                 }
               }
             }
-            // Empty pair: step over the closing delimiter instead of nesting
-            // another one inside it.
-            view.dispatch(
-              state.tr.setSelection(TextSelection.create(state.doc, from + 1)),
+            // The pair is still empty, so this second backtick is not closing
+            // anything: the user is reaching for a fence. Grow the pair into
+            // three literal backticks and leave the caret after them, so the
+            // very next Enter opens a code block.
+            const tr = state.tr.replaceWith(
+              from - 1,
+              from + 1,
+              state.schema.text("```"),
             );
+            tr.setSelection(TextSelection.create(tr.doc, from + 2));
+            tr.setMeta(key, null);
+            view.dispatch(tr);
             return true;
           }
-          // Growing an existing run — the user is typing ``` for a fence.
+          // Growing a run at the start of the line. Three backticks are already
+          // a complete fence marker, so further presses are swallowed rather
+          // than growing it to four, which no longer opens a code block.
+          const $pos = state.doc.resolve(from);
+          const before = state.doc.textBetween($pos.start(), from, "\n");
+          if (/^```$/.test(before) && $pos.parentOffset === $pos.parent.content.size) {
+            return true;
+          }
           // Pairing here would turn three backticks into four and the fence
           // input rule would leave one behind inside the code block.
           if (charAt(state.doc, from - 1) === "`") return false;
@@ -225,12 +379,32 @@ function backtickPairing(): Plugin {
 
         const tr = state.tr.insertText("``", from);
         tr.setSelection(TextSelection.create(tr.doc, from + 1));
+        tr.setMeta(key, { from, to: from + 1 });
         view.dispatch(tr);
         return true;
       },
       handleKeyDown(view, event) {
-        if (event.key !== "Backspace") return false;
         const { state } = view;
+        if (event.key === "Enter" && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
+          // `textblockTypeInputRule` only listens to text input, so pressing
+          // Enter after ``` would just split the paragraph and leave the ticks
+          // in the body. Promote the fence to a real code block here.
+          const { $from, empty } = state.selection;
+          const codeBlock = state.schema.nodes.code_block;
+          if (empty && codeBlock && $from.parent.type !== codeBlock) {
+            const text = $from.parent.textContent;
+            const fence = /^```([a-z]*)$/.exec(text);
+            if (fence && $from.parentOffset === text.length) {
+              const start = $from.start();
+              const tr = state.tr.delete(start, start + text.length);
+              tr.setBlockType(start, start, codeBlock, { language: fence[1] });
+              view.dispatch(tr);
+              return true;
+            }
+          }
+          return false;
+        }
+        if (event.key !== "Backspace") return false;
         const { from, empty } = state.selection;
         if (!empty) return false;
         if (charAt(state.doc, from - 1) !== "`" || charAt(state.doc, from) !== "`") {
