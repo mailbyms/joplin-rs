@@ -49,9 +49,10 @@ const PLUS_OFFSET: f32 = 58.;
 const HANDLE_OFFSET: f32 = 36.;
 
 /// Top padding inside every code block (kept in sync with `joplin-gpui`'s
-/// `markdown_text_style`, which always reserves the corner controls row). The
-/// block's 1px border sits outside it.
-const CODE_PAD_TOP: f32 = 28.;
+/// `markdown_text_style`). Corner controls float over the block instead of
+/// reserving a row, so this is just the normal code padding. The block's 1px
+/// border sits outside it.
+const CODE_PAD_TOP: f32 = 12.;
 /// Width of the code block's border stroke.
 const CODE_BORDER: f32 = 1.;
 /// Corner control metrics shared by the language dropdown and Copy button.

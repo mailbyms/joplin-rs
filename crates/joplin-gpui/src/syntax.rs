@@ -55,9 +55,9 @@ pub fn markdown_text_style(theme: &Theme) -> TextViewStyle {
     };
 
     let mut code_block = StyleRefinement::default()
-        // The editor always shows its language dropdown / copy button row in
-        // this corner, even for plain-text blocks, so always reserve it.
-        .pt(px(28.))
+        // Language / copy controls float over the block's top-right corner;
+        // they do not reserve a header row.
+        .pt(px(12.))
         .pl(px(44.))
         .pr(px(14.))
         .pb(px(14.))
