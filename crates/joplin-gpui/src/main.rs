@@ -4,6 +4,7 @@ mod app;
 mod editor;
 mod outline;
 mod pdf;
+mod rem;
 mod resources;
 mod roundtrip;
 mod single;

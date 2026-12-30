@@ -490,7 +490,12 @@ impl AppView {
                     .border_color(rgb(BORDER))
                     .bg(rgb(BG))
                     .px_1()
-                    .child(self.menu_bar.clone()),
+                    // gpui-component's small menu buttons draw at `text_sm`
+                    // (14px with the default rem); Windows menus use 12px.
+                    .child(crate::rem::fixed(
+                        crate::rem::rem_for_font(12.),
+                        self.menu_bar.clone(),
+                    )),
             );
         }
         shell.child(body).into_any_element()
