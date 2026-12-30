@@ -303,7 +303,9 @@ fn style_for(name: &str) -> Option<HighlightStyle> {
 
 /// Code-block highlighter for `TextViewDefaults`.
 pub fn highlight_code_block(block: &CodeBlock) -> Vec<(Range<usize>, HighlightStyle)> {
-    let Some(lang) = block.lang() else {
+    // The editor's projected code blocks carry their language in `meta` so
+    // the shared renderer does not draw its default corner language label.
+    let Some(lang) = block.lang().or_else(|| block.meta()) else {
         return Vec::new();
     };
     let Some(syntax) = find_syntax(lang.as_ref()) else {
@@ -348,4 +350,19 @@ pub fn highlight_code_block(block: &CodeBlock) -> Vec<(Range<usize>, HighlightSt
         offset += line.len();
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CodeBlock, highlight_code_block};
+
+    #[test]
+    fn code_blocks_highlight_by_lang_or_meta() {
+        let normal = CodeBlock::from_code("fn main() {}", Some("rust"));
+        let projected = CodeBlock::from_code("fn main() {}", None::<&str>).with_meta(Some("rust".into()));
+        let expected = highlight_code_block(&normal);
+        assert!(!expected.is_empty(), "rust code gets highlighted");
+        assert_eq!(highlight_code_block(&projected), expected);
+        assert!(highlight_code_block(&CodeBlock::from_code("plain", None::<&str>)).is_empty());
+    }
 }

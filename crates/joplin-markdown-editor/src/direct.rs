@@ -171,13 +171,18 @@ impl NodeCache {
                 task_marker: None,
                 span: None,
             },
-            BlockKindData::CodeBlock { lang, meta } => {
+            BlockKindData::CodeBlock { lang, .. } => {
                 let code = match &entry.content {
                     BlockContent::Plain(code) => code.clone(),
                     _ => String::new(),
                 };
-                let code = CodeBlock::new(code.into(), lang.clone(), None::<Span>)
-                    .with_meta(meta.clone())
+                // The editor draws its own floating language/copy controls, so
+                // the shared renderer must not paint its built-in corner
+                // language label (it only appears when `lang` is absent). Carry
+                // the language in `meta` instead so the syntax highlighter can
+                // still read it; the document model keeps the real meta.
+                let code = CodeBlock::new(code.into(), None, None::<Span>)
+                    .with_meta(lang.clone())
                     .with_leaf_key(id.as_u64());
                 BlockNode::CodeBlock(code)
             }

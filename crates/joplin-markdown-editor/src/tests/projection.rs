@@ -119,7 +119,9 @@ fn node_shape(node: &BlockNode, out: &mut String) {
             list(children, out);
         }
         BlockNode::CodeBlock(code) => {
-            out.push_str(&format!("Code({:?},{:?})", code.lang(), code.code()))
+            // The editor projects `lang` into `meta` (see direct.rs).
+            let lang = code.lang().or_else(|| code.meta());
+            out.push_str(&format!("Code({:?},{:?})", lang, code.code()))
         }
         BlockNode::Table(table) => {
             out.push_str(&format!("Table({:?})[", table.column_aligns()));
