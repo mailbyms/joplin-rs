@@ -1554,6 +1554,9 @@ pub(crate) fn image_caption_row(
 
 // ------------------------------------------------------------ overlay paint
 
+/// Paint layers (higher draws on top): 1 for block handles and code-block
+/// corner controls, 4 for popup menus (above the host app's status bar, which
+/// draws at layer 3 between them).
 fn anchored_overlay(pos: Point<Pixels>, child: impl IntoElement) -> AnyElement {
     deferred(
         anchored()
@@ -1967,7 +1970,7 @@ pub(crate) fn render_chrome(state: &Entity<BlockEditorState>, cx: &App) -> Vec<A
                     .snap_to_window_with_margin(px(8.))
                     .child(panel),
             )
-            .with_priority(2)
+            .with_priority(4)
             .into_any_element(),
         );
     }
@@ -2055,7 +2058,7 @@ pub(crate) fn render_chrome(state: &Entity<BlockEditorState>, cx: &App) -> Vec<A
                     .snap_to_window_with_margin(px(8.))
                     .child(panel),
             )
-            .with_priority(2)
+            .with_priority(4)
             .into_any_element(),
         );
     }
@@ -2198,7 +2201,7 @@ pub(crate) fn render_chrome(state: &Entity<BlockEditorState>, cx: &App) -> Vec<A
                     .snap_to_window_with_margin(px(8.))
                     .child(panel),
             )
-            .with_priority(2)
+            .with_priority(4)
             .into_any_element(),
         );
     }

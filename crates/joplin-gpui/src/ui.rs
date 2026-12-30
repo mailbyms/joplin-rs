@@ -15,6 +15,14 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use joplin_core::model::{Folder, NoteSummary};
 
+// Paint layers for `deferred` overlays (higher draws on top). The editor uses
+// 1 for block handles and code-block buttons and 4 for its popup menus; the
+// outline drawer uses 2; the app chrome (status bar, dialogs, toasts) fills
+// the layers around them.
+const LAYER_STATUS_BAR: usize = 3;
+const LAYER_MODAL: usize = 5;
+const LAYER_TOAST: usize = 6;
+
 // ------------------------------------------------------------------ helpers
 
 /// Time stamp for the status bar: "刚刚 / 12 分钟前 / 3 小时前 / 11月9日 14:20".
@@ -1656,28 +1664,39 @@ impl AppView {
             .map(|b| b.version.clone())
             .unwrap_or_else(|| "—".into());
         let _ = cx;
-        div()
-            .flex_none()
-            .h(px(28.))
-            .px_4()
-            .border_t_1()
-            .border_color(rgb(BORDER_SOFT))
-            .flex()
-            .items_center()
-            .gap_2()
-            .text_size(px(11.5))
-            .text_color(rgb(TEXT_FAINT))
-            .child(div().size(px(7.)).rounded_full().bg(rgb(dot_color)))
-            .child(status_text)
-            .child("·")
-            .child(format!("{words} 词"))
-            .child("·")
-            .child(format!("{chars} 字符"))
-            .child(div().flex_1())
-            .child(sync_text)
-            .child("·")
-            .child(format!("v{version}"))
-            .into_any_element()
+        // The editor paints hover handles, code-block buttons and popup menus
+        // through `deferred` overlays in window coordinates; those can escape
+        // the scroll viewport and land on the status bar. Painting the bar as
+        // a deferred layer above editor chrome (1) and the outline drawer (2)
+        // keeps it on top, and `occlude` stops clicks from reaching hidden
+        // controls underneath.
+        deferred(
+            div()
+                .occlude()
+                .flex_none()
+                .h(px(28.))
+                .px_4()
+                .border_t_1()
+                .border_color(rgb(BORDER_SOFT))
+                .bg(rgb(BG))
+                .flex()
+                .items_center()
+                .gap_2()
+                .text_size(px(11.5))
+                .text_color(rgb(TEXT_FAINT))
+                .child(div().size(px(7.)).rounded_full().bg(rgb(dot_color)))
+                .child(status_text)
+                .child("·")
+                .child(format!("{words} 词"))
+                .child("·")
+                .child(format!("{chars} 字符"))
+                .child(div().flex_1())
+                .child(sync_text)
+                .child("·")
+                .child(format!("v{version}")),
+        )
+        .with_priority(LAYER_STATUS_BAR)
+        .into_any_element()
     }
 
     // ------------------------------------------------------------ modals
@@ -1712,7 +1731,7 @@ impl AppView {
                             let _ = weak.update(cx, |this, cx| this.clear_error(cx));
                         }),
                 );
-            out.push(toast.into_any_element());
+            out.push(deferred(toast).with_priority(LAYER_TOAST).into_any_element());
         }
         if let Some(notice) = self.notice.clone() {
             let weak = this;
@@ -1745,7 +1764,7 @@ impl AppView {
                             });
                         }),
                 );
-            out.push(toast.into_any_element());
+            out.push(deferred(toast).with_priority(LAYER_TOAST).into_any_element());
         }
     }
 
@@ -1755,19 +1774,30 @@ impl AppView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let mut modals: Vec<AnyElement> = Vec::new();
         match self.modal.clone() {
             Modal::None => {}
-            Modal::Sync => out.push(self.render_sync_dialog(cx)),
-            Modal::About => out.push(self.render_about(cx)),
-            Modal::NewFolder { parent_id } => out.push(self.render_new_folder(parent_id, cx)),
-            Modal::ConfirmDelete(note) => out.push(self.render_confirm_delete(note, cx)),
-            Modal::ConfirmPurgeNote(note) => out.push(self.render_confirm_purge_note(note, cx)),
-            Modal::ConfirmEmptyTrash(count) => out.push(self.render_confirm_empty_trash(count, cx)),
-            Modal::LinkPrompt { input } => out.push(self.render_link_prompt(input, cx)),
+            Modal::Sync => modals.push(self.render_sync_dialog(cx)),
+            Modal::About => modals.push(self.render_about(cx)),
+            Modal::NewFolder { parent_id } => modals.push(self.render_new_folder(parent_id, cx)),
+            Modal::ConfirmDelete(note) => modals.push(self.render_confirm_delete(note, cx)),
+            Modal::ConfirmPurgeNote(note) => {
+                modals.push(self.render_confirm_purge_note(note, cx))
+            }
+            Modal::ConfirmEmptyTrash(count) => {
+                modals.push(self.render_confirm_empty_trash(count, cx))
+            }
+            Modal::LinkPrompt { input } => modals.push(self.render_link_prompt(input, cx)),
             Modal::ImageCaptionPrompt { input, .. } => {
-                out.push(self.render_caption_prompt(input, cx))
+                modals.push(self.render_caption_prompt(input, cx))
             }
         }
+        // Dialogs must sit above the deferred status bar.
+        out.extend(
+            modals
+                .into_iter()
+                .map(|el| deferred(el).with_priority(LAYER_MODAL).into_any_element()),
+        );
         let _ = (window, cx);
     }
 

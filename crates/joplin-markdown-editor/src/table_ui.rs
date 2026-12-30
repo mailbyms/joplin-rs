@@ -402,7 +402,7 @@ pub(crate) fn render_menu(
                         .children(align_row),
                 ),
         )
-        .with_priority(1)
+        .with_priority(4)
         .into_any_element(),
     )
 }
