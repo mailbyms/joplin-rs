@@ -1194,8 +1194,8 @@ impl AppView {
                             }))
                             .on_mouse_down(
                                 MouseButton::Left,
-                                cx.listener(|this, _: &MouseDownEvent, _window, cx| {
-                                    this.toggle_outline(cx);
+                                cx.listener(|this, ev: &MouseDownEvent, _window, cx| {
+                                    this.toggle_outline(ev.position.x, cx);
                                 }),
                             )
                     })
@@ -1326,6 +1326,14 @@ impl AppView {
             .flex()
             .flex_col()
             .bg(rgb(BG))
+            .on_children_prepainted({
+                let bounds = self.workspace_bounds.clone();
+                move |children, _window, _cx| {
+                    if let Some(child) = children.first() {
+                        bounds.set(Some(*child));
+                    }
+                }
+            })
             .child(header)
             .child(body)
             .child(self.render_status_bar(cx));
@@ -1352,6 +1360,10 @@ impl AppView {
             })
             .unwrap_or_default();
         let height = outline_panel_height(outline.len(), window.viewport_size().height);
+        let left = match (self.outline_anchor_x, self.workspace_bounds.get()) {
+            (Some(x), Some(wb)) => outline_panel_left(x, wb.origin.x, wb.size.width),
+            _ => px(0.),
+        };
         // The editor paints its gutter handles (and the toggle) through
         // `deferred` overlays, so the drawer has to be deferred as well and
         // with a higher priority to stay above them while it is open.
@@ -1360,7 +1372,7 @@ impl AppView {
                 .id("outline-panel")
             .occlude()
             .absolute()
-            .left_0()
+            .left(left)
             .top(px(OUTLINE_TOP))
             .w(px(OUTLINE_W))
             .h(height)
@@ -1368,16 +1380,13 @@ impl AppView {
             .pb(px(OUTLINE_PAD_BOTTOM))
             .pl(px(16.))
             .pr(px(12.))
-            .rounded_tr(px(12.))
-            .rounded_br(px(12.))
-            .border_t_1()
-            .border_r_1()
-            .border_b_1()
+            .rounded(px(12.))
+            .border_1()
             .border_color(rgb(BORDER_SOFT))
             .bg(rgba(0xfdfefff7))
             .shadow(vec![
-                BoxShadow::new(px(10.), px(0.), rgba(0x1725541f).into()).blur_radius(px(28.)),
-                BoxShadow::new(px(2.), px(0.), rgba(0x1725540d).into()).blur_radius(px(6.)),
+                BoxShadow::new(px(0.), px(6.), rgba(0x1725541f).into()).blur_radius(px(24.)),
+                BoxShadow::new(px(0.), px(2.), rgba(0x1725540d).into()).blur_radius(px(6.)),
             ])
             .overflow_y_scroll()
             .on_mouse_down_out({

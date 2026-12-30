@@ -115,6 +115,12 @@ pub struct AppView {
     /// Window-space bounds of the note title trigger, refreshed during
     /// prepaint; lets the open drawer ignore presses on the title itself.
     pub title_trigger_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// Window-space horizontal position of the pointer that opened the
+    /// outline drawer; the drawer's left edge lines up with it.
+    pub outline_anchor_x: Option<Pixels>,
+    /// Window-space bounds of the note workspace, refreshed during prepaint;
+    /// used to translate `outline_anchor_x` into workspace-relative space.
+    pub workspace_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     pub expanded: HashSet<String>,
     pub sync: SyncUi,
     pub modal: Modal,
@@ -208,6 +214,8 @@ impl AppView {
             outline_open: false,
             title_trigger_hovered: false,
             title_trigger_bounds: Rc::new(Cell::new(None)),
+            outline_anchor_x: None,
+            workspace_bounds: Rc::new(Cell::new(None)),
             expanded: HashSet::new(),
             sync: SyncUi::default(),
             modal: Modal::None,
@@ -1092,9 +1100,16 @@ impl AppView {
 
     // ---------------------------------------------------------- outline
 
-    /// Toggle the outline drawer hanging below the note title.
-    pub fn toggle_outline(&mut self, cx: &mut Context<Self>) {
-        self.outline_open = !self.outline_open;
+    /// Toggle the outline drawer hanging below the note title. `anchor_x` is
+    /// the window-space pointer position of the press; when the drawer opens
+    /// its left edge lines up with it.
+    pub fn toggle_outline(&mut self, anchor_x: Pixels, cx: &mut Context<Self>) {
+        if self.outline_open {
+            self.outline_open = false;
+        } else {
+            self.outline_open = true;
+            self.outline_anchor_x = Some(anchor_x);
+        }
         cx.notify();
     }
 

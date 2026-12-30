@@ -39,6 +39,14 @@ pub fn outline_panel_height(items: usize, viewport_h: Pixels) -> Pixels {
     content.min(room.max(px(OUTLINE_TITLE_H + OUTLINE_PAD_TOP + OUTLINE_PAD_BOTTOM)))
 }
 
+/// Left offset of the drawer inside the note workspace: its left edge lines
+/// up with the window-space pointer position `anchor_x` that opened it,
+/// clamped so the drawer never leaves the workspace.
+pub fn outline_panel_left(anchor_x: Pixels, workspace_left: Pixels, workspace_w: Pixels) -> Pixels {
+    let max = (workspace_w - px(OUTLINE_W)).max(px(0.));
+    (anchor_x - workspace_left).clamp(px(0.), max)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -62,6 +70,27 @@ mod tests {
             outline_panel_height(60, tall),
             tall - px(MENU_BAR_H + OUTLINE_TOP + STATUS_BAR_H),
             "a long outline stops above the status bar and scrolls"
+        );
+    }
+
+    #[test]
+    fn drawer_left_edge_tracks_the_pointer_and_stays_inside_the_workspace() {
+        let left = px(500.);
+        let width = px(900.);
+        assert_eq!(
+            outline_panel_left(px(530.), left, width),
+            px(30.),
+            "the drawer starts right under the pointer that opened it"
+        );
+        assert_eq!(
+            outline_panel_left(px(1400.), left, width),
+            width - px(OUTLINE_W),
+            "a pointer near the right edge keeps the drawer inside the workspace"
+        );
+        assert_eq!(
+            outline_panel_left(px(100.), left, width),
+            px(0.),
+            "a pointer left of the workspace clamps to its left edge"
         );
     }
 }
