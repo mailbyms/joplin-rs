@@ -483,7 +483,7 @@ impl AppView {
         {
             shell = shell.child(
                 div()
-                    .h(px(30.))
+                    .h(px(24.))
                     .w_full()
                     .flex_none()
                     .border_b_1()
