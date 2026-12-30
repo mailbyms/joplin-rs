@@ -25,7 +25,8 @@ pub const SIDE_HOVER: u32 = 0x2c313a;
 pub const SIDE_ACTIVE: u32 = 0x2a3a57;
 pub const SIDE_ACCENT: u32 = 0x7ea9ff;
 pub const SIDE_BORDER: u32 = 0x0d1118;
-pub const OVERLAY: u32 = 0x66101820;
+/// Modal backdrop: hex `RRGGBBAA`, 40% dark navy over the app behind it.
+pub const OVERLAY: u32 = 0x10182066;
 
 /// Chinese-friendly UI stack: Latin UI face with CJK fallbacks.
 pub const FONT_UI: &str = "Segoe UI";

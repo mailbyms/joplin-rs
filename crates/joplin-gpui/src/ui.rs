@@ -228,7 +228,7 @@ fn modal_backdrop(id: &'static str) -> Stateful<Div> {
         .flex()
         .items_center()
         .justify_center()
-        .bg(rgb(OVERLAY))
+        .bg(rgba(OVERLAY))
         .occlude()
 }
 
@@ -2130,108 +2130,105 @@ impl AppView {
         let local_error = form.local_error.clone();
         let can_test = !testing;
 
-        let mut card = div()
+        let mut card = modal_card()
             .id("sync-card")
             .w(px(640.))
             .max_h(px(720.))
             .overflow_y_scroll()
+            .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.stop_propagation()))
             .child(
-                modal_card()
-                    .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.stop_propagation()))
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(div().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).child("同步设置 · WebDAV"))
                     .child(
                         div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .child(div().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).child("同步设置 · WebDAV"))
-                            .child(
-                                div()
-                                    .id("sync-close")
-                                    .cursor_pointer()
-                                    .px_2()
-                                    .hover(|s| s.text_color(rgb(ACCENT)))
-                                    .child("×")
-                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                                        this.modal = Modal::None;
-                                        cx.notify();
-                                    })),
-                            ),
-                    )
+                            .id("sync-close")
+                            .cursor_pointer()
+                            .px_2()
+                            .hover(|s| s.text_color(rgb(ACCENT)))
+                            .child("×")
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                this.modal = Modal::None;
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .child(
+                div()
+                    .text_size(px(12.5))
+                    .text_color(rgb(TEXT_SOFT))
+                    .child("与官方 Joplin 客户端使用同一个 WebDAV 目录。本应用只从这里读取数据：全部笔记、笔记本、标签与附件都由同步下载，不读取本机 Joplin 的任何文件。"),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(label_text("WebDAV 地址"))
+                    .child(Input::new(&url_input)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap_3()
                     .child(
                         div()
-                            .text_size(px(12.5))
-                            .text_color(rgb(TEXT_SOFT))
-                            .child("与官方 Joplin 客户端使用同一个 WebDAV 目录。本应用只从这里读取数据：全部笔记、笔记本、标签与附件都由同步下载，不读取本机 Joplin 的任何文件。"),
-                    )
-                    .child(
-                        div()
+                            .flex_1()
                             .flex()
                             .flex_col()
                             .gap_1()
-                            .child(label_text("WebDAV 地址"))
-                            .child(Input::new(&url_input)),
+                            .child(label_text("用户名"))
+                            .child(Input::new(&user_input)),
                     )
                     .child(
                         div()
+                            .flex_1()
                             .flex()
-                            .gap_3()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .flex()
-                                    .flex_col()
-                                    .gap_1()
-                                    .child(label_text("用户名"))
-                                    .child(Input::new(&user_input)),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .flex()
-                                    .flex_col()
-                                    .gap_1()
-                                    .child(label_text("密码"))
-                                    .child(Input::new(&pass_input)),
-                            ),
+                            .flex_col()
+                            .gap_1()
+                            .child(label_text("密码"))
+                            .child(Input::new(&pass_input)),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_4()
+                    .child(
+                        Checkbox::new("sync-auto")
+                            .checked(auto_sync)
+                            .label("自动同步")
+                            .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                if let Some(form) = this.sync_form.as_mut() {
+                                    form.auto_sync = *checked;
+                                }
+                                cx.notify();
+                            })),
                     )
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .gap_4()
-                            .child(
-                                Checkbox::new("sync-auto")
-                                    .checked(auto_sync)
-                                    .label("自动同步")
-                                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                                        if let Some(form) = this.sync_form.as_mut() {
-                                            form.auto_sync = *checked;
-                                        }
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .text_size(px(13.))
-                                    .child("间隔")
-                                    .child(div().w(px(64.)).child(Input::new(&interval_input)))
-                                    .child("分钟"),
-                            )
-                            .child(
-                                Checkbox::new("sync-invalid-certs")
-                                    .checked(allow_invalid)
-                                    .label("允许自签名证书")
-                                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                                        if let Some(form) = this.sync_form.as_mut() {
-                                            form.allow_invalid_certs = *checked;
-                                        }
-                                        cx.notify();
-                                    })),
-                            ),
-                    ),
+                            .gap_2()
+                            .text_size(px(13.))
+                            .child("间隔")
+                            .child(div().w(px(64.)).child(Input::new(&interval_input)))
+                            .child("分钟"),
+                    )
+                    .child(
+                        Checkbox::new("sync-invalid-certs")
+                            .checked(allow_invalid)
+                            .label("允许自签名证书")
+                            .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                if let Some(form) = this.sync_form.as_mut() {
+                                    form.allow_invalid_certs = *checked;
+                                }
+                                cx.notify();
+                            })),
+                ),
         );
 
         // last sync meta
