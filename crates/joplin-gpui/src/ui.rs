@@ -2372,8 +2372,9 @@ impl AppView {
 fn side_row(id: impl Into<ElementId>, active: bool) -> Stateful<Div> {
     div()
         .id(id)
+        .flex_none()
         .w_full()
-        .h(px(30.))
+        .h(px(44.))
         .px(px(10.))
         .rounded(px(6.))
         .flex()
@@ -2388,6 +2389,7 @@ fn side_row(id: impl Into<ElementId>, active: bool) -> Stateful<Div> {
 
 fn side_section_head(label: &'static str) -> Div {
     div()
+        .flex_none()
         .pt(px(16.))
         .pb(px(5.))
         .px(px(10.))
