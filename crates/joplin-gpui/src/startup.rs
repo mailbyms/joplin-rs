@@ -9,7 +9,7 @@
 use gpui_kit::{Pixels, Size, px, size};
 
 /// Share of the display work area the window tries to fill.
-const FILL: f32 = 0.80;
+const FILL: f32 = 0.90;
 /// Upper bound so very large displays do not produce a gigantic window.
 const MAX_W: f32 = 1440.;
 const MAX_H: f32 = 960.;
@@ -51,8 +51,8 @@ mod tests {
 
     #[test]
     fn scales_with_the_work_area() {
-        assert!(is(dims(1440., 860.).0, dims(1440., 860.).1, 1152., 688.));
-        assert!(is(dims(1920., 1040.).0, dims(1920., 1040.).1, 1440., 832.));
+        assert!(is(dims(1440., 860.).0, dims(1440., 860.).1, 1296., 774.));
+        assert!(is(dims(1920., 1040.).0, dims(1920., 1040.).1, 1440., 936.));
     }
 
     #[test]
@@ -62,8 +62,8 @@ mod tests {
 
     #[test]
     fn holds_the_minimum_on_small_displays() {
-        assert!(is(dims(1024., 768.).0, dims(1024., 768.).1, MIN_W, 614.4));
-        assert!(is(dims(1200., 700.).0, dims(1200., 700.).1, 960., MIN_H));
+        assert!(is(dims(1024., 768.).0, dims(1024., 768.).1, MIN_W, 691.2));
+        assert!(is(dims(1200., 700.).0, dims(1200., 700.).1, 1080., 630.));
         // Never larger than the available area when it can fit the minimum.
         let (w, h) = dims(1000., 620.);
         assert!(w <= 1000. && h <= 620.);
