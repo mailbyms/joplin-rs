@@ -75,7 +75,9 @@ pub fn jump_to_heading_wysiwyg(
     };
     let selection = BlockSelection::caret(BlockPosition::new(block, 0));
     if state.set_selection(selection, cx).is_ok() {
-        state.reveal_caret(cx);
+        // Outline jumps align the heading with the top of the viewport (or
+        // the end of the document when there is not enough content below).
+        state.reveal_caret_at_top(cx);
         true
     } else {
         false

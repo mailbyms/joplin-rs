@@ -419,6 +419,9 @@ pub struct BlockEditorState {
     pub(crate) hover_after_scroll: std::cell::Cell<bool>,
     /// The caret moved and should be scrolled into view after layout.
     pub(crate) reveal: std::cell::Cell<bool>,
+    /// While revealing, put the caret's line at the top of the viewport
+    /// (outline jumps) rather than scrolling the minimal distance.
+    pub(crate) reveal_at_top: std::cell::Cell<bool>,
     marked: Option<Marked>,
     /// An IME composition opened an undo group that is not committed yet.
     composition_open: bool,
@@ -513,6 +516,7 @@ impl BlockEditorState {
             last_scroll_offset: RefCell::new(None),
             hover_after_scroll: std::cell::Cell::new(false),
             reveal: Default::default(),
+            reveal_at_top: Default::default(),
             marked: None,
             composition_open: false,
             goal_x: None,
@@ -735,6 +739,14 @@ impl BlockEditorState {
     /// Reveal the current caret after viewport/layout changes without moving it.
     pub fn reveal_caret(&mut self, cx: &mut Context<Self>) {
         self.reveal.set(true);
+        self.reveal_at_top.set(false);
+        cx.notify();
+    }
+    /// Reveal the caret with its line scrolled to the top of the viewport,
+    /// clamped at the end of the document (used by outline jumps).
+    pub fn reveal_caret_at_top(&mut self, cx: &mut Context<Self>) {
+        self.reveal.set(true);
+        self.reveal_at_top.set(true);
         cx.notify();
     }
     /// Fence host callbacks on external owner changes without reparsing content.
@@ -962,6 +974,7 @@ impl BlockEditorState {
     pub(crate) fn after_edit(&mut self, origin: EditOrigin, cx: &mut Context<Self>) {
         self.goal_x = None;
         self.reveal.set(true);
+        self.reveal_at_top.set(false);
         self.pause_blink(cx);
         cx.emit(BlockEditorEvent::Changed {
             revision: self.model.revision(),
@@ -977,6 +990,7 @@ impl BlockEditorState {
         self.code_lang_menu = None;
         self.sync_pending_tick(cx);
         self.reveal.set(true);
+        self.reveal_at_top.set(false);
         self.pause_blink(cx);
         cx.emit(BlockEditorEvent::SelectionChanged);
         cx.notify();

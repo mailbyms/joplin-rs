@@ -838,6 +838,85 @@ fn caret_is_scrolled_into_view(cx: &mut TestAppContext) {
     assert!(handle.offset().y < px(0.));
 }
 
+/// Outline jumps put the target heading's first line at the top of the
+/// viewport, and stop at the end of the document when the heading is too
+/// close to the bottom for that.
+#[gpui::test]
+fn outline_jump_scrolls_the_heading_to_the_top_and_clamps_at_the_end(
+    cx: &mut TestAppContext,
+) {
+    cx.update(crate::init_for_tests);
+    let mut doc = String::from("# first heading\n\n");
+    for i in 0..80 {
+        doc.push_str(&format!("paragraph {i}\n\n"));
+    }
+    doc.push_str("# middle heading\n\n");
+    for i in 80..160 {
+        doc.push_str(&format!("paragraph {i}\n\n"));
+    }
+    doc.push_str("# last heading\n\n");
+    doc.push_str("tail paragraph\n");
+    let handle = gpui::ScrollHandle::new();
+    let scroll = handle.clone();
+    let (root, cx) = cx.add_window_view(move |window, cx| {
+        let editor = cx.new(|cx| {
+            let mut state = BlockEditorState::new(window, cx).with_source(&doc);
+            state.set_scroll_handle(scroll.clone());
+            state
+        });
+        Scrolled(editor, scroll)
+    });
+    let editor = root.read_with(cx, |root, _| root.0.clone());
+    draw(cx);
+    draw(cx);
+
+    // Middle heading: its first line lands on the viewport's top edge.
+    caret_at(&editor, cx, 81, 0);
+    editor.update(cx, |e, cx| e.reveal_caret_at_top(cx));
+    for _ in 0..4 {
+        draw(cx);
+    }
+    let (line_top, view) = editor.read_with(cx, |e, _| {
+        let id = e.model().document().leaves().nth(81).unwrap().id();
+        (
+            e.frame.borrow().leaf(id).unwrap().caret_point(0).y,
+            handle.bounds(),
+        )
+    });
+    assert!(
+        (line_top - view.top()).abs() <= px(1.),
+        "heading line {line_top:?} should sit at view top {:?}",
+        view.top()
+    );
+    assert!(handle.offset().y < px(0.));
+
+    // Last heading near the document end: the heading cannot reach the top,
+    // so the view stops at the document's end with the heading still visible.
+    caret_at(&editor, cx, 162, 0);
+    editor.update(cx, |e, cx| e.reveal_caret_at_top(cx));
+    for _ in 0..4 {
+        draw(cx);
+    }
+    let (heading, view, offset, max) = editor.read_with(cx, |e, _| {
+        let id = e.model().document().leaves().nth(162).unwrap().id();
+        (
+            e.frame.borrow().leaf(id).unwrap().caret_point(0).y,
+            handle.bounds(),
+            handle.offset(),
+            handle.max_offset(),
+        )
+    });
+    assert_eq!(
+        offset.y,
+        -max.y,
+        "scroll clamps at the end of the document"
+    );
+    assert!(
+        heading > view.top() && heading < view.bottom(),
+        "the last heading stays visible above the end; heading {heading:?} view {view:?}"
+    );
+}
+
 /// Phase 5 element-state reuse: a block culled while scrolled away keeps
 /// its projected node and its shaped text, so scrolling back reshapes
 /// nothing and rebuilds no node.

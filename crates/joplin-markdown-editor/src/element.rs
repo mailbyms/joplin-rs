@@ -525,15 +525,20 @@ impl EditorRoot {
         }
         let (Some(handle), Some(pos)) = (state.scroll_handle.clone(), state.model.caret()) else {
             state.reveal.set(false);
+            state.reveal_at_top.set(false);
             return;
         };
-        let Some(caret) = state
-            .frame
-            .borrow()
-            .caret_bounds(pos, self.style.caret_width())
-        else {
-            return;
+        let (caret, line_top) = {
+            let frame = state.frame.borrow();
+            let Some(leaf) = frame.leaf(pos.block) else {
+                return;
+            };
+            let Some(caret) = frame.caret_bounds(pos, self.style.caret_width()) else {
+                return;
+            };
+            (caret, leaf.caret_point(pos.offset).y)
         };
+        let at_top = state.reveal_at_top.replace(false);
         state.reveal.set(false);
         // The scroll owner stays at the region edge; text and the revealed
         // caret stay inside the root's presentation inset at either scroll end.
@@ -544,7 +549,12 @@ impl EditorRoot {
         view.origin.y += padding.top;
         view.size.height = (view.size.height - padding.top - padding.bottom).max(Pixels::ZERO);
         let mut offset = handle.offset();
-        if caret.top() < view.top() {
+        if at_top {
+            // Outline jumps put the target heading's first line at the top of
+            // the viewport; the scroll owner clamps the offset at the end of
+            // the document, so short documents simply stop there.
+            offset.y += view.top() - line_top;
+        } else if caret.top() < view.top() {
             offset.y += view.top() - caret.top();
         } else if caret.bottom() > view.bottom() {
             offset.y -= caret.bottom() - view.bottom();
