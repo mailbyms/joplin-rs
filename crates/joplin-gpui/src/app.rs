@@ -387,11 +387,11 @@ impl AppView {
                 let ed = editor::create_wysiwyg_editor(&note.body, window, cx);
                 ed.update(cx, |state, cx| {
                     state.set_scroll_handle(self.editor_scroll.clone());
-                    // Block-selection border and drop indicator follow the
-                    // app-wide accent blue.
+                    // Block-selection border and drop indicator match the
+                    // blue border of a selected note card in the list.
                     state.set_editor_style(
                         markdown_editor::BlockEditorStyle::default()
-                            .with_accent(Hsla::from(rgb(crate::theme::ACCENT))),
+                            .with_accent(Hsla::from(rgb(crate::theme::NOTE_CARD_BORDER))),
                         cx,
                     );
                 });

@@ -928,7 +928,7 @@ impl AppView {
                 .flex_col()
                 .when(is_active, |d| {
                     d.bg(rgb(0xffffff))
-                        .border_color(rgb(0xc7d8f2))
+                        .border_color(rgb(NOTE_CARD_BORDER))
                         .shadow(vec![
                             BoxShadow::new(px(0.), px(1.), rgba(0x1d4ed81a).into()).blur_radius(px(4.)),
                         ])

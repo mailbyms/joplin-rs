@@ -12,6 +12,8 @@ pub const TEXT_SOFT: u32 = 0x5b6675;
 pub const TEXT_FAINT: u32 = 0x69717c;
 pub const ACCENT: u32 = 0x1d4ed8;
 pub const ACCENT_SOFT: u32 = 0xe3ecfb;
+/// Border of the selected card in the note list.
+pub const NOTE_CARD_BORDER: u32 = 0xc7d8f2;
 pub const GREEN: u32 = 0x4c8b5a;
 pub const DANGER: u32 = 0xc0392b;
 
