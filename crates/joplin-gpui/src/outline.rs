@@ -21,7 +21,7 @@ pub const STATUS_BAR_H: f32 = 28.;
 /// In-app menu bar above the workspace row (drawn on platforms without a
 /// native menu bar, see `render_shell`).
 #[cfg(not(target_os = "macos"))]
-pub const MENU_BAR_H: f32 = 30.;
+pub const MENU_BAR_H: f32 = 24.;
 #[cfg(target_os = "macos")]
 pub const MENU_BAR_H: f32 = 0.;
 

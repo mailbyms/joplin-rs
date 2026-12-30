@@ -7,6 +7,7 @@ mod pdf;
 mod resources;
 mod roundtrip;
 mod single;
+mod startup;
 mod syntax;
 mod theme;
 mod ui;
@@ -80,13 +81,23 @@ fn main() {
                 gpui_kit::component::global_state::GlobalState::global_mut(cx)
                     .set_app_menus(owned);
             }
+            // Pick the initial size from the primary display's work area so
+            // the window fits smaller screens and does not balloon on 4K ones.
+            let work_area = cx
+                .primary_display()
+                .map(|d| d.visible_bounds().size)
+                .unwrap_or(size(px(1440.), px(900.)));
+            let window_size = startup::initial_window_size(work_area);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                     None,
-                    size(px(1320.), px(840.)),
+                    window_size,
                     cx,
                 ))),
-                window_min_size: Some(size(px(940.), px(600.))),
+                window_min_size: Some(size(
+                    px(startup::MIN_W),
+                    px(startup::MIN_H),
+                )),
                 titlebar: Some(TitlebarOptions {
                     title: Some("Joplin RS".into()),
                     ..Default::default()
