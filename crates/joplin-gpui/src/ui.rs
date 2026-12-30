@@ -2374,7 +2374,7 @@ fn side_row(id: impl Into<ElementId>, active: bool) -> Stateful<Div> {
         .id(id)
         .flex_none()
         .w_full()
-        .h(px(44.))
+        .h(px(30.))
         .px(px(10.))
         .rounded(px(6.))
         .flex()
