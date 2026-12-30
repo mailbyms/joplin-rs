@@ -55,6 +55,74 @@ fn build_menus() -> Vec<Menu> {
     ]
 }
 
+/// Handles for the app's single window and root view, used by global action
+/// listeners so menu items stay enabled regardless of the current focus node.
+struct AppTargets {
+    view: Entity<AppView>,
+    window: AnyWindowHandle,
+}
+
+impl Global for AppTargets {}
+
+/// GPUI enables/disables native macOS menu items via `is_action_available`,
+/// which only walks the dispatch path from the focused node upward (plus
+/// app-level action listeners). Because `AppView`'s `on_action` handlers live
+/// on an inner div, the menus appear greyed out until focus happens to land
+/// inside that subtree. Registering app-level listeners makes the actions
+/// available everywhere; `App::on_action` runs in the bubble phase, so when
+/// focus is inside `AppView` its own `on_action` handles the action first and
+/// these listeners only run as a fallback.
+///
+/// The listener fires while the window is still taken out of `cx.windows` for
+/// action dispatch, so `window.update` would fail here. Deferring to the end
+/// of the current update cycle ensures the window has been put back.
+fn register_global_actions(cx: &mut App) {
+    fn bind<A: Action>(
+        cx: &mut App,
+        handler: fn(&mut AppView, &mut Window, &mut Context<AppView>),
+    ) {
+        cx.on_action(move |_: &A, cx: &mut App| {
+            let Some(targets) = cx.try_global::<AppTargets>() else {
+                return;
+            };
+            let view = targets.view.clone();
+            let window = targets.window;
+            cx.defer(move |cx| {
+                let _ = window.update(cx, |_, window, cx| {
+                    view.update(cx, |app, cx| handler(app, window, cx));
+                });
+            });
+        });
+    }
+
+    fn save_and_sync(app: &mut AppView, window: &mut Window, cx: &mut Context<AppView>) {
+        app.flush_save(window, cx);
+        app.sync_from_sidebar(window, cx);
+    }
+
+    fn focus_search(app: &mut AppView, window: &mut Window, cx: &mut Context<AppView>) {
+        window.focus(&app.search_input.focus_handle(cx), cx);
+    }
+
+    fn toggle_mode(app: &mut AppView, window: &mut Window, cx: &mut Context<AppView>) {
+        if !matches!(app.selection, app::Selection::Trash) {
+            app.toggle_view_mode(window, cx);
+        }
+    }
+
+    bind::<NewNote>(cx, AppView::new_note);
+    bind::<SaveAndSync>(cx, save_and_sync);
+    bind::<FocusSearch>(cx, focus_search);
+    bind::<ToggleMode>(cx, toggle_mode);
+    bind::<QuitApp>(cx, AppView::quit);
+    bind::<ViewSource>(cx, AppView::menu_view_source);
+    bind::<ViewWysiwyg>(cx, AppView::menu_view_wysiwyg);
+    bind::<SyncNow>(cx, AppView::menu_sync_now);
+    bind::<SyncPreview>(cx, AppView::menu_sync_preview);
+    bind::<SyncSettings>(cx, AppView::menu_sync_settings);
+    bind::<About>(cx, AppView::menu_about);
+}
+
 fn main() {
     if single::already_running() {
         return;
@@ -74,6 +142,7 @@ fn main() {
             ]);
             #[cfg(target_os = "macos")]
             cx.set_menus(build_menus());
+            register_global_actions(cx);
             // Windows/Linux: gpui's platform keeps native menus but does not
             // draw a menu bar; the in-app AppMenuBar reads these instead.
             #[cfg(not(target_os = "macos"))]
@@ -108,6 +177,10 @@ fn main() {
             cx.open_window(options, |window, cx| {
                 let view = cx.new(|cx| AppView::new(window, cx));
                 view.update(cx, |view, cx| view.boot(window, cx));
+                cx.set_global(AppTargets {
+                    view: view.clone(),
+                    window: window.window_handle(),
+                });
                 cx.new(|cx| Root::new(view, window, cx))
             })
             .detach();
