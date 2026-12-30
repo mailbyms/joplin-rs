@@ -446,6 +446,8 @@ pub struct BlockEditorState {
     pub(crate) grip_hover: bool,
     /// The open slash menu (`/` at the start of a paragraph).
     pub(crate) slash_menu: Option<super::chrome::SlashMenu>,
+    /// The open gutter `+` block menu.
+    pub(crate) plus_menu: Option<super::chrome::PlusMenu>,
     /// The top-level block whose gutter buttons show (non-readonly only).
     pub(crate) hover_block: Option<BlockId>,
     /// The child of `hover_block` (a list item, quote paragraph, …) the
@@ -531,6 +533,7 @@ impl BlockEditorState {
             table_hover: Vec::new(),
             grip_hover: false,
             slash_menu: None,
+            plus_menu: None,
             hover_block: None,
             hover_anchor: None,
             hover_code: None,
@@ -554,7 +557,7 @@ impl BlockEditorState {
         match (
             self.submit_policy == SubmitPolicy::Enter,
             self.table_menu.is_some(),
-            self.slash_menu.is_some(),
+            self.slash_menu.is_some() || self.plus_menu.is_some(),
         ) {
             (true, false, false) => "BlockEditor submit=enter",
             (true, true, false) => "BlockEditor submit=enter table_menu",
@@ -844,6 +847,7 @@ impl BlockEditorState {
         let name = command_name(&command);
         self.end_composition();
         self.slash_menu = None;
+        self.plus_menu = None;
         let revision = self.model.revision();
         let changed = self.model.run(command)?;
         if self.model.revision() != revision {
@@ -969,6 +973,7 @@ impl BlockEditorState {
 
     pub(crate) fn selection_changed(&mut self, cx: &mut Context<Self>) {
         self.slash_menu = None;
+        self.plus_menu = None;
         self.code_lang_menu = None;
         self.sync_pending_tick(cx);
         self.reveal.set(true);
@@ -991,6 +996,7 @@ impl BlockEditorState {
             return;
         }
         self.slash_menu = None;
+        self.plus_menu = None;
         self.code_lang_menu = None;
         let revision = self.model.revision();
         // Errors (e.g. typing into a code block, Phase 4) leave the document
@@ -1582,6 +1588,11 @@ impl BlockEditorState {
     /// content scrolled under it (wheel / trackpad scrolling emits no mouse
     /// move, so the block under the pointer changes without `hover_at`).
     pub(crate) fn refresh_hover(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        // The list moves under the pointer, so a menu anchored to a block
+        // would float away from it.
+        if self.plus_menu.take().is_some() {
+            cx.notify();
+        }
         self.update_hover_block(at, cx);
         self.hover_table(at, cx);
     }

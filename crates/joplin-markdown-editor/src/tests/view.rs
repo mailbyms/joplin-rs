@@ -4961,11 +4961,93 @@ fn plus_button_on_a_list_item_inserts_after_that_item(cx: &mut TestAppContext) {
     cx.simulate_mouse_down(plus, MouseButton::Left, Modifiers::none());
     cx.simulate_mouse_up(plus, MouseButton::Left, Modifiers::none());
     draw(cx);
+    // `+` opens the block menu with the hovered item as its target; Enter
+    // picks the first row (`正文`), which inserts a sibling list item.
+    assert_eq!(
+        editor.read_with(cx, |e, _| e.plus_menu.as_ref().map(|m| (m.target, m.selected))),
+        Some((second, 0)),
+        "plus opens the block menu"
+    );
+    keys(cx, "enter");
+    assert!(editor.read_with(cx, |e, _| e.plus_menu.is_none()));
     type_text(cx, "inserted");
     assert_eq!(
         source(&editor, cx),
         "1. first\n2. second\n3. inserted\n4. third\n\nend"
     );
+}
+
+#[gpui::test]
+fn plus_menu_click_inserts_a_heading_after_the_block(cx: &mut TestAppContext) {
+    let (editor, cx) = open_with_gutter(cx, "alpha\n\nsecond");
+    let alpha = editor.read_with(cx, |e, _| {
+        e.model().document().leaves().next().unwrap().id()
+    });
+    let g = hover_gutter_beside(&editor, cx, alpha);
+    let plus = gpui::point(g.left() - px(48.), g.top() + px(11.));
+    cx.simulate_mouse_move(plus, None, Modifiers::none());
+    draw(cx);
+    cx.simulate_mouse_down(plus, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(plus, MouseButton::Left, Modifiers::none());
+    draw(cx);
+    let at = editor
+        .read_with(cx, |e, _| e.plus_menu.as_ref().map(|m| m.at))
+        .expect("plus menu opens");
+    // Third row (`标题 2`): panel top + tab bar + padding + 2 rows + row centre.
+    let row = gpui::point(at.x + px(110.), at.y + px(44. + 6. + 2. * 36. + 18.));
+    cx.simulate_mouse_move(row, None, Modifiers::none());
+    draw(cx);
+    cx.simulate_mouse_down(row, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(row, MouseButton::Left, Modifiers::none());
+    draw(cx);
+    assert!(editor.read_with(cx, |e, _| e.plus_menu.is_none()));
+    type_text(cx, "Title");
+    assert_eq!(source(&editor, cx), "alpha\n\n## Title\n\nsecond");
+}
+
+#[gpui::test]
+fn plus_menu_keyboard_selects_code_block_and_tab_jumps_groups(cx: &mut TestAppContext) {
+    let (editor, cx) = open_with_gutter(cx, "alpha");
+    let alpha = editor.read_with(cx, |e, _| {
+        e.model().document().leaves().next().unwrap().id()
+    });
+    let g = hover_gutter_beside(&editor, cx, alpha);
+    let plus = gpui::point(g.left() - px(48.), g.top() + px(11.));
+    cx.simulate_mouse_move(plus, None, Modifiers::none());
+    draw(cx);
+    cx.simulate_mouse_down(plus, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(plus, MouseButton::Left, Modifiers::none());
+    draw(cx);
+    let at = editor
+        .read_with(cx, |e, _| e.plus_menu.as_ref().map(|m| m.at))
+        .expect("plus menu opens");
+    // The `列表` tab (second) jumps to its first row (`无序列表`, index 9).
+    let list_tab = gpui::point(at.x + px(88.), at.y + px(22.));
+    cx.simulate_mouse_move(list_tab, None, Modifiers::none());
+    draw(cx);
+    cx.simulate_mouse_down(list_tab, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(list_tab, MouseButton::Left, Modifiers::none());
+    draw(cx);
+    assert_eq!(
+        editor.read_with(cx, |e, _| e.plus_menu.as_ref().map(|m| (m.tab, m.selected))),
+        Some((1, 9))
+    );
+    // Down 13 rows from `正文` (index 0) lands on `代码块` (index 13).
+    keys(cx, "escape");
+    assert!(editor.read_with(cx, |e, _| e.plus_menu.is_none()));
+    cx.simulate_mouse_down(plus, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(plus, MouseButton::Left, Modifiers::none());
+    draw(cx);
+    for _ in 0..13 {
+        keys(cx, "down");
+    }
+    assert_eq!(
+        editor.read_with(cx, |e, _| e.plus_menu.as_ref().map(|m| (m.tab, m.selected))),
+        Some((2, 13))
+    );
+    keys(cx, "enter");
+    type_text(cx, "let x = 1;");
+    assert_eq!(source(&editor, cx), "alpha\n\n```\nlet x = 1;\n```");
 }
 
 #[gpui::test]

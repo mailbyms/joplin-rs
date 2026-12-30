@@ -1,9 +1,10 @@
 //! Joplin chrome added on top of the upstream markdown editor:
 //!
 //! - The slash (`/`) menu for inserting blocks.
-//! - A gutter beside the hovered top-level block with a `+` button (insert a
-//!   paragraph below) and a drag handle (click selects the block, drag
-//!   reorders it through the existing top-level block drag).
+//! - A gutter beside the hovered top-level block with a `+` button (opens
+//!   Crepe's block menu: text / list / insert groups) and a drag handle
+//!   (click selects the block, drag reorders it through the existing
+//!   top-level block drag).
 //! - A `Copy` button on the hovered code block.
 //! - Image blocks: a paragraph holding one image atom is presented as a
 //!   block with its image, an editable caption (the alt text) and an
@@ -150,46 +151,57 @@ pub(crate) enum SlashItem {
     Heading1,
     Heading2,
     Heading3,
+    Heading4,
+    Heading5,
+    Heading6,
+    Quote,
+    Rule,
     BulletList,
     OrderedList,
     TaskList,
-    Quote,
-    Code,
-    Rule,
-    Table,
     Image,
+    Code,
+    Table,
 }
 
 impl SlashItem {
-    const ALL: [SlashItem; 12] = [
+    /// Every item in the order of Crepe's block menu (the `/` menu lists
+    /// them in the same order before filtering).
+    const ALL: [SlashItem; 15] = [
         SlashItem::Text,
         SlashItem::Heading1,
         SlashItem::Heading2,
         SlashItem::Heading3,
+        SlashItem::Heading4,
+        SlashItem::Heading5,
+        SlashItem::Heading6,
+        SlashItem::Quote,
+        SlashItem::Rule,
         SlashItem::BulletList,
         SlashItem::OrderedList,
         SlashItem::TaskList,
-        SlashItem::Quote,
-        SlashItem::Code,
-        SlashItem::Rule,
-        SlashItem::Table,
         SlashItem::Image,
+        SlashItem::Code,
+        SlashItem::Table,
     ];
 
     fn label(self) -> &'static str {
         match self {
             SlashItem::Text => "正文",
-            SlashItem::Heading1 => "一级标题",
-            SlashItem::Heading2 => "二级标题",
-            SlashItem::Heading3 => "三级标题",
+            SlashItem::Heading1 => "标题 1",
+            SlashItem::Heading2 => "标题 2",
+            SlashItem::Heading3 => "标题 3",
+            SlashItem::Heading4 => "标题 4",
+            SlashItem::Heading5 => "标题 5",
+            SlashItem::Heading6 => "标题 6",
+            SlashItem::Quote => "引用",
+            SlashItem::Rule => "分割线",
             SlashItem::BulletList => "无序列表",
             SlashItem::OrderedList => "有序列表",
-            SlashItem::TaskList => "待办列表",
-            SlashItem::Quote => "引用",
-            SlashItem::Code => "代码块",
-            SlashItem::Rule => "分割线",
-            SlashItem::Table => "表格",
+            SlashItem::TaskList => "任务列表",
             SlashItem::Image => "图片",
+            SlashItem::Code => "代码块",
+            SlashItem::Table => "表格",
         }
     }
 
@@ -199,6 +211,9 @@ impl SlashItem {
             SlashItem::Heading1 => "H1",
             SlashItem::Heading2 => "H2",
             SlashItem::Heading3 => "H3",
+            SlashItem::Heading4 => "H4",
+            SlashItem::Heading5 => "H5",
+            SlashItem::Heading6 => "H6",
             SlashItem::BulletList => "•",
             SlashItem::OrderedList => "1.",
             SlashItem::TaskList => "☑",
@@ -216,14 +231,29 @@ impl SlashItem {
             SlashItem::Heading1 => "标题1 一级标题 h1 heading 1",
             SlashItem::Heading2 => "标题2 二级标题 h2 heading 2",
             SlashItem::Heading3 => "标题3 三级标题 h3 heading 3",
+            SlashItem::Heading4 => "标题4 四级标题 h4 heading 4",
+            SlashItem::Heading5 => "标题5 五级标题 h5 heading 5",
+            SlashItem::Heading6 => "标题6 六级标题 h6 heading 6",
             SlashItem::BulletList => "无序列表 列表 项目符号 bullet list ul -",
             SlashItem::OrderedList => "有序列表 编号列表 列表 ordered list ol 1.",
-            SlashItem::TaskList => "待办 待办列表 任务 清单 todo task checkbox",
+            SlashItem::TaskList => "待办 待办列表 任务 任务列表 清单 todo task checkbox",
             SlashItem::Quote => "引用 引用块 quote blockquote",
             SlashItem::Code => "代码块 代码 code block codeblock",
             SlashItem::Rule => "分割线 分隔线 横线 hr divider rule",
             SlashItem::Table => "表格 table grid",
             SlashItem::Image => "图片 图像 上传 image img picture",
+        }
+    }
+
+    fn heading_level(self) -> Option<u8> {
+        match self {
+            SlashItem::Heading1 => Some(1),
+            SlashItem::Heading2 => Some(2),
+            SlashItem::Heading3 => Some(3),
+            SlashItem::Heading4 => Some(4),
+            SlashItem::Heading5 => Some(5),
+            SlashItem::Heading6 => Some(6),
+            _ => None,
         }
     }
 
@@ -238,6 +268,440 @@ fn slash_items(query: &str) -> Vec<SlashItem> {
         .into_iter()
         .filter(|item| item.matches(&query))
         .collect()
+}
+
+// ------------------------------------------------------------------ plus menu
+
+/// The block menu opened by the gutter `+`: Crepe's text / list / insert
+/// groups, in that order (the tab bar jumps to each group).
+pub(crate) const PLUS_GROUPS: &[(&str, &[SlashItem])] = &[
+    (
+        "文本",
+        &[
+            SlashItem::Text,
+            SlashItem::Heading1,
+            SlashItem::Heading2,
+            SlashItem::Heading3,
+            SlashItem::Heading4,
+            SlashItem::Heading5,
+            SlashItem::Heading6,
+            SlashItem::Quote,
+            SlashItem::Rule,
+        ],
+    ),
+    (
+        "列表",
+        &[
+            SlashItem::BulletList,
+            SlashItem::OrderedList,
+            SlashItem::TaskList,
+        ],
+    ),
+    (
+        "插入",
+        &[SlashItem::Image, SlashItem::Code, SlashItem::Table],
+    ),
+];
+
+/// Plus-menu row metrics. They are fixed so a tab click / keyboard move can
+/// scroll the list to a known row without measuring.
+const PLUS_MENU_W: f32 = 224.;
+/// Height of the tab bar above the scrollable list.
+const PLUS_TAB_BAR_H: f32 = 44.;
+/// Visible height of the scrollable list (fits the whole 文本 group plus a
+/// hint of the next group's divider).
+const PLUS_LIST_H: f32 = 344.;
+/// Height of one row.
+const PLUS_ITEM_H: f32 = 36.;
+/// Height of a group heading (divider + label) between groups.
+const PLUS_GROUP_H: f32 = 32.;
+/// Padding around the list content.
+const PLUS_LIST_PAD: f32 = 6.;
+
+/// The open `+` block menu.
+pub(crate) struct PlusMenu {
+    /// The block a chosen type is inserted after (the hovered item / block).
+    pub(crate) target: BlockId,
+    /// Window point of the panel's top-left corner.
+    pub(crate) at: Point<Pixels>,
+    /// Active group tab (index into [`PLUS_GROUPS`]).
+    pub(crate) tab: usize,
+    /// Highlighted row (index into [`plus_items`]).
+    pub(crate) selected: usize,
+    /// Scroll state of the row list.
+    pub(crate) scroll: gpui::ScrollHandle,
+}
+
+fn plus_items() -> impl Iterator<Item = SlashItem> {
+    PLUS_GROUPS
+        .iter()
+        .flat_map(|(_, items)| items.iter().copied())
+}
+
+fn plus_item_count() -> usize {
+    PLUS_GROUPS.iter().map(|(_, items)| items.len()).sum()
+}
+
+/// Index of the first row of `group` in [`plus_items`] order.
+fn plus_group_first(group: usize) -> usize {
+    PLUS_GROUPS[..group].iter().map(|(_, items)| items.len()).sum()
+}
+
+/// Group tab owning row `index`.
+fn plus_item_group(index: usize) -> usize {
+    let mut base = 0;
+    for (group, (_, items)) in PLUS_GROUPS.iter().enumerate() {
+        if index < base + items.len() {
+            return group;
+        }
+        base += items.len();
+    }
+    PLUS_GROUPS.len() - 1
+}
+
+/// Panel-relative top of row `index`.
+fn plus_item_top(index: usize) -> f32 {
+    let mut y = PLUS_TAB_BAR_H + PLUS_LIST_PAD;
+    let mut remaining = index;
+    for (group, (_, items)) in PLUS_GROUPS.iter().enumerate() {
+        if group > 0 {
+            y += PLUS_GROUP_H;
+        }
+        if remaining < items.len() {
+            return y + remaining as f32 * PLUS_ITEM_H;
+        }
+        remaining -= items.len();
+        y += items.len() as f32 * PLUS_ITEM_H;
+    }
+    y
+}
+
+/// List scroll offset that puts `group`'s heading at the top.
+fn plus_group_scroll(group: usize) -> f32 {
+    let mut y = PLUS_LIST_PAD;
+    for (g, (_, items)) in PLUS_GROUPS.iter().enumerate() {
+        if g == group {
+            return y;
+        }
+        if g > 0 {
+            y += PLUS_GROUP_H;
+        }
+        y += items.len() as f32 * PLUS_ITEM_H;
+    }
+    y
+}
+
+/// Maximum scroll offset of the list content.
+fn plus_max_scroll() -> f32 {
+    let content: f32 = PLUS_GROUPS
+        .iter()
+        .map(|(_, items)| items.len() as f32 * PLUS_ITEM_H)
+        .sum::<f32>()
+        + PLUS_GROUPS.len().saturating_sub(1) as f32 * PLUS_GROUP_H
+        + 2. * PLUS_LIST_PAD;
+    (content - PLUS_LIST_H).max(0.)
+}
+
+/// A monochrome glyph for a block type (Crepe's block-menu icons, drawn
+/// without extra SVG assets).
+fn block_icon(item: SlashItem, color: Hsla) -> AnyElement {
+    let bar = |w: f32| -> AnyElement {
+        div()
+            .w(px(w))
+            .h(px(2.))
+            .rounded(px(1.))
+            .bg(color)
+            .into_any_element()
+    };
+    if let Some(level) = item.heading_level() {
+        return div()
+            .w(px(18.))
+            .h(px(18.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(3.))
+            .border_1()
+            .border_color(color)
+            .text_size(px(10.))
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .text_color(color)
+            .child(level.to_string())
+            .into_any_element();
+    }
+    match item {
+        SlashItem::Text => div()
+            .text_size(px(15.))
+            .font_weight(gpui::FontWeight::BOLD)
+            .text_color(color)
+            .child("T")
+            .into_any_element(),
+        SlashItem::Quote => div()
+            .text_size(px(15.))
+            .text_color(color)
+            .child("❝")
+            .into_any_element(),
+        SlashItem::Rule => div()
+            .w(px(18.))
+            .flex()
+            .justify_center()
+            .child(bar(16.))
+            .into_any_element(),
+        SlashItem::BulletList => div()
+            .flex()
+            .flex_col()
+            .gap(px(3.))
+            .children((0..3).map(|_| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(3.))
+                    .child(
+                        div()
+                            .w(px(4.))
+                            .h(px(4.))
+                            .rounded(px(2.))
+                            .bg(color),
+                    )
+                    .child(bar(12.))
+                    .into_any_element()
+            }))
+            .into_any_element(),
+        SlashItem::OrderedList => div()
+            .flex()
+            .flex_col()
+            .gap(px(1.))
+            .children((1..=3).map(|n| {
+                div()
+                    .h(px(6.))
+                    .flex()
+                    .items_center()
+                    .gap(px(2.))
+                    .child(
+                        div()
+                            .w(px(6.))
+                            .text_size(px(6.))
+                            .line_height(px(6.))
+                            .text_color(color)
+                            .child(n.to_string()),
+                    )
+                    .child(bar(11.))
+                    .into_any_element()
+            }))
+            .into_any_element(),
+        SlashItem::TaskList => {
+            let check = |checked: bool| -> AnyElement {
+                div()
+                    .w(px(9.))
+                    .h(px(9.))
+                    .rounded(px(2.))
+                    .border_1()
+                    .border_color(color)
+                    .when(checked, |this| this.bg(color))
+                    .into_any_element()
+            };
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(3.))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(3.))
+                        .child(check(true))
+                        .child(bar(11.)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(3.))
+                        .child(check(false))
+                        .child(bar(9.)),
+                )
+                .into_any_element()
+        }
+        SlashItem::Image => div()
+            .w(px(18.))
+            .h(px(15.))
+            .rounded(px(2.))
+            .border_1()
+            .border_color(color)
+            .flex()
+            .items_start()
+            .justify_end()
+            .p(px(2.))
+            .child(div().w(px(4.)).h(px(4.)).rounded(px(2.)).bg(color))
+            .into_any_element(),
+        SlashItem::Code => div()
+            .text_size(px(10.))
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .text_color(color)
+            .child("</>")
+            .into_any_element(),
+        SlashItem::Table => div()
+            .w(px(17.))
+            .h(px(15.))
+            .rounded(px(2.))
+            .border_1()
+            .border_color(color)
+            .flex()
+            .flex_col()
+            .justify_around()
+            .px(px(2.))
+            .child(bar(13.))
+            .child(bar(13.))
+            .into_any_element(),
+        SlashItem::Heading1
+        | SlashItem::Heading2
+        | SlashItem::Heading3
+        | SlashItem::Heading4
+        | SlashItem::Heading5
+        | SlashItem::Heading6 => unreachable!("headings handled above"),
+    }
+}
+
+impl BlockEditorState {
+    /// Open (or, when already open for `target`, close) the gutter `+` menu,
+    /// anchored at window point `at`.
+    pub(crate) fn toggle_plus_menu(
+        &mut self,
+        target: BlockId,
+        at: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_readonly() {
+            return;
+        }
+        if self
+            .plus_menu
+            .as_ref()
+            .is_some_and(|menu| menu.target == target)
+        {
+            self.plus_menu = None;
+        } else {
+            self.slash_menu = None;
+            self.code_lang_menu = None;
+            self.plus_menu = Some(PlusMenu {
+                target,
+                at,
+                tab: 0,
+                selected: 0,
+                scroll: gpui::ScrollHandle::new(),
+            });
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn close_plus_menu(&mut self, cx: &mut Context<Self>) {
+        if self.plus_menu.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// Jump to a tab: scroll its heading to the top and highlight its first
+    /// row.
+    pub(crate) fn set_plus_tab(&mut self, tab: usize, cx: &mut Context<Self>) {
+        if tab >= PLUS_GROUPS.len() {
+            return;
+        }
+        let Some(menu) = self.plus_menu.as_mut() else {
+            return;
+        };
+        menu.tab = tab;
+        menu.selected = plus_group_first(tab);
+        let offset = plus_group_scroll(tab).min(plus_max_scroll());
+        menu.scroll.set_offset(point(px(0.), px(-offset)));
+        cx.notify();
+    }
+
+    /// Move the highlighted row by `delta` (wrapping), keeping it in view and
+    /// switching the tab to its group.
+    fn move_plus_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let Some(menu) = self.plus_menu.as_mut() else {
+            return;
+        };
+        let count = plus_item_count();
+        if count == 0 {
+            return;
+        }
+        let next = (menu.selected as isize + delta).rem_euclid(count as isize) as usize;
+        menu.selected = next;
+        menu.tab = plus_item_group(next);
+        let top = plus_item_top(next);
+        let view_top = -f32::from(menu.scroll.offset().y);
+        if top < view_top {
+            menu.scroll.set_offset(point(px(0.), px(-top)));
+        } else if top + PLUS_ITEM_H > view_top + PLUS_LIST_H {
+            let offset = (top + PLUS_ITEM_H - PLUS_LIST_H).min(plus_max_scroll());
+            menu.scroll.set_offset(point(px(0.), px(-offset)));
+        }
+        cx.notify();
+    }
+
+    /// Pick `item` from the open `+` menu: close it and insert the block.
+    pub(crate) fn accept_plus(&mut self, item: SlashItem, cx: &mut Context<Self>) {
+        let Some(menu) = self.plus_menu.take() else {
+            return;
+        };
+        self.insert_block_after(menu.target, item, cx);
+    }
+
+    /// Convert the caret's empty paragraph into `item`'s block type (the
+    /// `+` menu's choice, after its new paragraph was inserted).
+    fn convert_new_block(&mut self, item: SlashItem, cx: &mut Context<Self>) {
+        if matches!(item, SlashItem::Image) {
+            self.model.break_coalescing();
+            self.after_edit(EditOrigin::Command("plus_image"), cx);
+            cx.emit(BlockEditorEvent::InsertImageRequested);
+            return;
+        }
+        self.model.history.begin_transaction();
+        let name = if let Some(level) = item.heading_level() {
+            let _ = self
+                .model
+                .run(EditorCommand::SetBlockKind(BlockKind::Heading { level }));
+            "plus_heading"
+        } else {
+            match item {
+                SlashItem::Quote => {
+                    let _ = self.model.wrap_in_blockquote();
+                    "plus_quote"
+                }
+                SlashItem::Rule => "plus_rule",
+                SlashItem::BulletList => {
+                    let _ = self.model.run(EditorCommand::ToggleList { ordered: false });
+                    "plus_bullet_list"
+                }
+                SlashItem::OrderedList => {
+                    let _ = self.model.run(EditorCommand::ToggleList { ordered: true });
+                    "plus_ordered_list"
+                }
+                SlashItem::TaskList => {
+                    let _ = self.model.run(EditorCommand::ToggleTask);
+                    "plus_task_list"
+                }
+                SlashItem::Code => {
+                    let _ = self.model.run(EditorCommand::SetCodeBlock { lang: None });
+                    "plus_code"
+                }
+                SlashItem::Table => {
+                    let _ = self
+                        .model
+                        .run(EditorCommand::InsertTable { rows: 3, cols: 3 });
+                    "plus_table"
+                }
+                _ => unreachable!("text and image are handled by the caller"),
+            }
+        };
+        self.model.history.commit_transaction();
+        if matches!(item, SlashItem::Rule) {
+            let _ = self.model.paragraph_to_rule();
+        }
+        self.model.break_coalescing();
+        self.after_edit(EditOrigin::Command(name), cx);
+    }
 }
 
 impl BlockEditorState {
@@ -332,15 +796,24 @@ impl BlockEditorState {
     }
 
     pub(crate) fn on_slash_prev(&mut self, _: &SlashPrev, _: &mut Window, cx: &mut Context<Self>) {
-        self.move_slash_selection(-1, cx);
+        if self.plus_menu.is_some() {
+            self.move_plus_selection(-1, cx);
+        } else {
+            self.move_slash_selection(-1, cx);
+        }
     }
 
     pub(crate) fn on_slash_next(&mut self, _: &SlashNext, _: &mut Window, cx: &mut Context<Self>) {
-        self.move_slash_selection(1, cx);
+        if self.plus_menu.is_some() {
+            self.move_plus_selection(1, cx);
+        } else {
+            self.move_slash_selection(1, cx);
+        }
     }
 
     pub(crate) fn on_slash_close(&mut self, _: &SlashClose, _: &mut Window, cx: &mut Context<Self>) {
         self.slash_menu = None;
+        self.plus_menu = None;
         cx.notify();
     }
 
@@ -350,6 +823,15 @@ impl BlockEditorState {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(menu) = self.plus_menu.as_ref() {
+            let selected = menu.selected;
+            if let Some(item) = plus_items().nth(selected) {
+                self.accept_plus(item, cx);
+            } else {
+                self.close_plus_menu(cx);
+            }
+            return;
+        }
         let Some(menu) = self.slash_menu.clone() else {
             return;
         };
@@ -387,47 +869,44 @@ impl BlockEditorState {
             cx.emit(BlockEditorEvent::InsertImageRequested);
             return;
         }
-        let name = match item {
-            SlashItem::Text => "slash_text",
-            SlashItem::Heading1 | SlashItem::Heading2 | SlashItem::Heading3 => {
-                let level = match item {
-                    SlashItem::Heading1 => 1,
-                    SlashItem::Heading2 => 2,
-                    _ => 3,
-                };
-                let _ = self
-                    .model
-                    .run(EditorCommand::SetBlockKind(BlockKind::Heading { level }));
-                "slash_heading"
+        let name = if let Some(level) = item.heading_level() {
+            let _ = self
+                .model
+                .run(EditorCommand::SetBlockKind(BlockKind::Heading { level }));
+            "slash_heading"
+        } else {
+            match item {
+                SlashItem::Text => "slash_text",
+                SlashItem::BulletList => {
+                    let _ = self.model.run(EditorCommand::ToggleList { ordered: false });
+                    "slash_bullet_list"
+                }
+                SlashItem::OrderedList => {
+                    let _ = self.model.run(EditorCommand::ToggleList { ordered: true });
+                    "slash_ordered_list"
+                }
+                SlashItem::TaskList => {
+                    let _ = self.model.run(EditorCommand::ToggleTask);
+                    "slash_task_list"
+                }
+                SlashItem::Quote => {
+                    let _ = self.model.wrap_in_blockquote();
+                    "slash_quote"
+                }
+                SlashItem::Code => {
+                    let _ = self.model.run(EditorCommand::SetCodeBlock { lang: None });
+                    "slash_code"
+                }
+                SlashItem::Table => {
+                    let _ = self
+                        .model
+                        .run(EditorCommand::InsertTable { rows: 3, cols: 3 });
+                    "slash_table"
+                }
+                SlashItem::Rule => "slash_rule",
+                SlashItem::Image => unreachable!(),
+                _ => unreachable!(),
             }
-            SlashItem::BulletList => {
-                let _ = self.model.run(EditorCommand::ToggleList { ordered: false });
-                "slash_bullet_list"
-            }
-            SlashItem::OrderedList => {
-                let _ = self.model.run(EditorCommand::ToggleList { ordered: true });
-                "slash_ordered_list"
-            }
-            SlashItem::TaskList => {
-                let _ = self.model.run(EditorCommand::ToggleTask);
-                "slash_task_list"
-            }
-            SlashItem::Quote => {
-                let _ = self.model.wrap_in_blockquote();
-                "slash_quote"
-            }
-            SlashItem::Code => {
-                let _ = self.model.run(EditorCommand::SetCodeBlock { lang: None });
-                "slash_code"
-            }
-            SlashItem::Table => {
-                let _ = self
-                    .model
-                    .run(EditorCommand::InsertTable { rows: 3, cols: 3 });
-                "slash_table"
-            }
-            SlashItem::Rule => "slash_rule",
-            SlashItem::Image => unreachable!(),
         };
         self.model.history.commit_transaction();
         if matches!(item, SlashItem::Rule) {
@@ -641,25 +1120,46 @@ impl BlockEditorState {
         }
     }
 
-    /// The `+` button: insert an empty block right after the hovered block
-    /// and move the caret there. A list item gets a sibling list item (a
-    /// paragraph cannot live in a list); anything else gets an empty
-    /// paragraph in its own parent.
+    /// The `+` menu's `正文`: insert an empty paragraph right after `block`
+    /// and move the caret there.
+    #[cfg(test)]
     pub(crate) fn insert_paragraph_after(&mut self, block: BlockId, cx: &mut Context<Self>) {
+        self.insert_block_after(block, SlashItem::Text, cx);
+    }
+
+    /// Insert a new block of `item`'s type after `target` (the hovered list
+    /// item / quote paragraph or top-level block). `正文` goes right after
+    /// the hovered block; every other type cannot live inside a list or
+    /// quote, so it is inserted after the whole top-level block and then
+    /// converted from its fresh empty paragraph.
+    pub(crate) fn insert_block_after(
+        &mut self,
+        target: BlockId,
+        item: SlashItem,
+        cx: &mut Context<Self>,
+    ) {
         if self.is_readonly() {
             return;
         }
         self.end_composition();
         self.model.break_coalescing();
+        let top = self.model.doc.path(target).get(1).copied().unwrap_or(target);
+        let host = if matches!(item, SlashItem::Text) {
+            target
+        } else {
+            top
+        };
         let result = self.model.transact(EditOrigin::Command("insert_block"), |tx| {
             let (parent, index) = tx
                 .doc
-                .index_in_parent(block)
+                .index_in_parent(host)
                 .ok_or(CommandError::Unsupported("insert_block"))?;
             let para = DetachedBlock::paragraph(InlineText::new());
             let caret_block = para.id;
-            let new_block = match tx.doc.kind(block) {
-                Some(BlockKindData::ListItem { checked, .. }) => {
+            let new_block = match tx.doc.kind(host) {
+                Some(BlockKindData::ListItem { checked, .. })
+                    if matches!(item, SlashItem::Text) =>
+                {
                     let checked = checked.map(|_| false);
                     DetachedBlock::container(
                         BlockKindData::ListItem {
@@ -675,10 +1175,15 @@ impl BlockEditorState {
                 .map_err(CommandError::from)?;
             Ok(Some(BlockSelection::caret(BlockPosition::new(caret_block, 0))))
         });
-        if result.is_ok() {
+        if result.is_err() {
+            return;
+        }
+        if matches!(item, SlashItem::Text) {
             self.model.break_coalescing();
             self.after_edit(EditOrigin::Command("insert_block"), cx);
+            return;
         }
+        self.convert_new_block(item, cx);
     }
 
     /// Arm a block reorder drag from the gutter handle under `at`: `block`
@@ -1145,10 +1650,15 @@ pub(crate) fn render_chrome(state: &Entity<BlockEditorState>, cx: &App) -> Vec<A
         } else {
             s.hover_anchor.unwrap_or(block)
         };
-        // `+`: insert an empty block right after the hovered one.
+        // `+`: open the block-type menu, anchored at the block's top-left.
         {
             let entity = state.clone();
             let focus = focus.clone();
+            let menu_at = point(b.left(), b.top());
+            let open = s
+                .plus_menu
+                .as_ref()
+                .is_some_and(|menu| menu.target == target);
             let btn = div()
                 .id(("block-add", target.as_u64() as usize))
                 .w(px(GUTTER_BTN))
@@ -1157,6 +1667,7 @@ pub(crate) fn render_chrome(state: &Entity<BlockEditorState>, cx: &App) -> Vec<A
                 .items_center()
                 .justify_center()
                 .rounded(px(4.))
+                .when(open, |this| this.bg(hover_bg).text_color(fg))
                 .text_sm()
                 .text_color(muted)
                 .cursor_pointer()
@@ -1166,7 +1677,7 @@ pub(crate) fn render_chrome(state: &Entity<BlockEditorState>, cx: &App) -> Vec<A
                     cx.stop_propagation();
                     window.focus(&focus, cx);
                     entity.update(cx, |state, cx| {
-                        state.insert_paragraph_after(target, cx);
+                        state.toggle_plus_menu(target, menu_at, cx);
                     });
                 });
             out.push(anchored_overlay(
@@ -1505,6 +2016,149 @@ pub(crate) fn render_chrome(state: &Entity<BlockEditorState>, cx: &App) -> Vec<A
             deferred(
                 anchored()
                     .position(menu.at)
+                    .position_mode(gpui::AnchoredPositionMode::Window)
+                    .snap_to_window_with_margin(px(8.))
+                    .child(panel),
+            )
+            .with_priority(2)
+            .into_any_element(),
+        );
+    }
+
+    // Gutter `+` block menu (Crepe's text / list / insert groups).
+    if let Some(menu) = s.plus_menu.as_ref() {
+        let at = menu.at;
+        let active_tab = menu.tab;
+        let selected = menu.selected;
+        let scroll = menu.scroll.clone();
+        let mut tabs: Vec<AnyElement> = Vec::with_capacity(PLUS_GROUPS.len());
+        for (ix, (label, _)) in PLUS_GROUPS.iter().enumerate() {
+            let active = ix == active_tab;
+            let entity = state.clone();
+            tabs.push(
+                div()
+                    .id(("plus-tab", ix))
+                    .h(px(28.))
+                    .px(px(12.))
+                    .flex()
+                    .items_center()
+                    .rounded(px(6.))
+                    .cursor_pointer()
+                    .text_size(px(13.))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(fg)
+                    .when(active, |this| this.bg(rgb(0xe4e9f2)))
+                    .when(!active, |this| this.hover(move |s| s.bg(hover_bg)))
+                    .child(*label)
+                    .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                        cx.stop_propagation();
+                        entity.update(cx, |state, cx| state.set_plus_tab(ix, cx));
+                    })
+                    .into_any_element(),
+            );
+        }
+        let tab_bar = div()
+            .h(px(PLUS_TAB_BAR_H))
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .px(px(8.))
+            .children(tabs);
+
+        let mut rows: Vec<AnyElement> = Vec::new();
+        let mut index = 0usize;
+        for (group, (label, items)) in PLUS_GROUPS.iter().enumerate() {
+            if group > 0 {
+                rows.push(
+                    div()
+                        .h(px(PLUS_GROUP_H))
+                        .mx(px(4.))
+                        .pt(px(6.))
+                        .border_t_1()
+                        .border_color(border)
+                        .flex()
+                        .items_center()
+                        .child(
+                            div()
+                                .h(px(PLUS_GROUP_H - 6.))
+                                .flex()
+                                .items_center()
+                                .px(px(4.))
+                                .text_size(px(12.))
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(muted)
+                                .child(*label),
+                        )
+                        .into_any_element(),
+                );
+            }
+            for item in items.iter().copied() {
+                let entity = state.clone();
+                let focus_row = focus.clone();
+                let is_selected = index == selected;
+                let row_index = index;
+                rows.push(
+                    div()
+                        .id(("plus-item", row_index))
+                        .h(px(PLUS_ITEM_H))
+                        .px(px(8.))
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .rounded(px(6.))
+                        .cursor_pointer()
+                        .text_size(px(14.))
+                        .text_color(fg)
+                        .when(is_selected, |this| this.bg(hover_bg))
+                        .hover(move |s| s.bg(hover_bg))
+                        .child(
+                            div()
+                                .w(px(20.))
+                                .flex()
+                                .justify_center()
+                                .child(block_icon(item, muted)),
+                        )
+                        .child(item.label())
+                        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                            cx.stop_propagation();
+                            window.focus(&focus_row, cx);
+                            entity.update(cx, |state, cx| state.accept_plus(item, cx));
+                        })
+                        .into_any_element(),
+                );
+                index += 1;
+            }
+        }
+        let list = div()
+            .id("block-editor-plus-list")
+            .h(px(PLUS_LIST_H))
+            .overflow_y_scroll()
+            .track_scroll(&scroll)
+            .px(px(PLUS_LIST_PAD))
+            .py(px(PLUS_LIST_PAD))
+            .child(div().flex().flex_col().children(rows));
+        let entity = state.clone();
+        let panel = div()
+            .id("block-editor-plus-menu")
+            .occlude()
+            .w(px(PLUS_MENU_W))
+            .flex()
+            .flex_col()
+            .bg(bg)
+            .text_color(fg)
+            .border_1()
+            .border_color(border)
+            .rounded(px(8.))
+            .shadow_md()
+            .child(tab_bar)
+            .child(list)
+            .on_mouse_down_out(move |_, _, cx| {
+                entity.update(cx, |state, cx| state.close_plus_menu(cx));
+            });
+        out.push(
+            deferred(
+                anchored()
+                    .position(at)
                     .position_mode(gpui::AnchoredPositionMode::Window)
                     .snap_to_window_with_margin(px(8.))
                     .child(panel),
