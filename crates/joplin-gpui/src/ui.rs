@@ -1051,6 +1051,26 @@ impl AppView {
             scroll = scroll.child(card);
         }
 
+        let count_label = if !search_val.is_empty() {
+            format!("找到 {} 篇", self.notes.len())
+        } else if trash {
+            format!("共 {} 篇已删除", self.notes.len())
+        } else {
+            format!("共 {} 篇笔记", self.notes.len())
+        };
+        let foot = div()
+            .flex_none()
+            .h(px(28.))
+            .px(px(12.))
+            .border_t_1()
+            .border_color(rgb(BORDER_SOFT))
+            .bg(rgb(BG_LIST))
+            .flex()
+            .items_center()
+            .text_size(px(11.5))
+            .text_color(rgb(TEXT_FAINT))
+            .child(count_label);
+
         div()
             .w(px(320.))
             .flex_none()
@@ -1062,6 +1082,7 @@ impl AppView {
             .border_color(rgb(BORDER))
             .child(head)
             .child(scroll)
+            .child(foot)
             .into_any_element()
     }
 
