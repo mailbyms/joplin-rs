@@ -1367,8 +1367,12 @@ impl AppView {
             })
             .unwrap_or_default();
         let height = outline_panel_height(outline.len(), window.viewport_size().height);
-        div()
-            .id("outline-panel")
+        // The editor paints its gutter handles (and the toggle) through
+        // `deferred` overlays, so the drawer has to be deferred as well and
+        // with a higher priority to stay above them while it is open.
+        deferred(
+            div()
+                .id("outline-panel")
             .occlude()
             .absolute()
             .left_0()
@@ -1406,10 +1410,12 @@ impl AppView {
                     .text_color(rgb(TEXT_FAINT))
                     .child("大纲"),
             )
-            .children(outline.into_iter().map(|(level, text, index)| {
-                self.outline_item(level, text, index, cx)
-            }))
-            .into_any_element()
+                .children(outline.into_iter().map(|(level, text, index)| {
+                    self.outline_item(level, text, index, cx)
+                })),
+        )
+        .with_priority(2)
+        .into_any_element()
     }
 
     fn outline_item(
