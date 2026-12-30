@@ -385,8 +385,15 @@ impl AppView {
             }
             ViewMode::Wysiwyg => {
                 let ed = editor::create_wysiwyg_editor(&note.body, window, cx);
-                ed.update(cx, |state, _| {
+                ed.update(cx, |state, cx| {
                     state.set_scroll_handle(self.editor_scroll.clone());
+                    // Block-selection border and drop indicator follow the
+                    // app-wide accent blue.
+                    state.set_editor_style(
+                        markdown_editor::BlockEditorStyle::default()
+                            .with_accent(Hsla::from(rgb(crate::theme::ACCENT))),
+                        cx,
+                    );
                 });
                 // Round-trip guard: never let the typewriter view save back a
                 // document it cannot faithfully reproduce.

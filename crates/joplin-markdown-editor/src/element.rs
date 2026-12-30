@@ -816,13 +816,13 @@ impl Element for EditorRoot {
                 px(4.),
                 style.selection().opacity(0.35),
                 px(2.),
-                style.caret(),
+                style.accent(),
                 gpui::BorderStyle::Solid,
             ));
         }
         // D22: where a dragged block would drop.
         if let Some(line) = self.state.read(cx).drop_indicator() {
-            window.paint_quad(fill(line, style.caret()).corner_radii(px(1.)));
+            window.paint_quad(fill(line, style.accent()).corner_radii(px(1.)));
         }
         if let Some((block, range)) = marked
             && let Some(leaf) = frame.leaf(block)
