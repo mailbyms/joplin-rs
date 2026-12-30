@@ -1,0 +1,41 @@
+[package]
+name = "joplin-gpui"
+version.workspace = true
+edition.workspace = true
+description = "Joplin-compatible note app with a native GPUI interface"
+
+[[bin]]
+name = "joplin-rs"
+path = "src/main.rs"
+
+[dependencies]
+joplin-core = { path = "../joplin-core" }
+markdown-editor = { package = "joplin-markdown-editor", path = "../joplin-markdown-editor" }
+gpui-kit = { version = "=1.2.0", features = ["syntect", "tree-sitter-markdown", "tree-sitter-markdown-inline"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = "0.4"
+uuid = { version = "1", features = ["v4"] }
+async-channel = "2"
+open = "5"
+rfd = "0.15"
+regex = "1"
+pulldown-cmark = "0.13"
+syntect = { version = "5", default-features = false, features = ["parsing", "regex-fancy"] }
+two-face = { version = "0.4", default-features = false, features = ["syntect-fancy"] }
+pinyin = { version = "0.10", default-features = false, features = ["plain", "with_tone_num_end"] }
+typst = "0.15"
+typst-layout = "0.15"
+typst-pdf = "0.15"
+
+[dev-dependencies]
+gpui-kit = { version = "=1.2.0", features = ["test-support"] }
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+embed-resource = "3"

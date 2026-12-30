@@ -1,0 +1,23 @@
+[package]
+name = "joplin-core"
+version.workspace = true
+edition.workspace = true
+description = "Non-GUI core of joplin-rs: database, sync, markdown rendering and services"
+
+[lib]
+name = "joplin_core"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+parking_lot = "0.12"
+thiserror = "2"
+chrono = "0.4"
+uuid = { version = "1", features = ["v4"] }
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls-webpki-roots", "charset"] }
+quick-xml = "0.42"
+base64 = "0.22"
