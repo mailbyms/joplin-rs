@@ -1147,6 +1147,7 @@ impl AppView {
             .child(format!("更新于 {}", format_updated(active.updated_time)));
 
         let has_outline = self.rendered.as_ref().is_some_and(|r| !r.outline.is_empty());
+        let outline_trigger = !trash && has_outline;
         let title_row = div()
             .flex()
             .items_center()
@@ -1158,22 +1159,56 @@ impl AppView {
                 div()
                     .flex_1()
                     .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(2.))
+                    .pl(px(4.))
+                    .pr(px(8.))
+                    .py(px(4.))
+                    .rounded(px(8.))
                     .on_children_prepainted({
                         let bounds = self.title_trigger_bounds.clone();
                         move |children, _window, _cx| {
-                            if let Some(child) = children.first() {
-                                bounds.set(Some(*child));
+                            let mut union: Option<Bounds<Pixels>> = None;
+                            for child in children {
+                                union = Some(match union {
+                                    Some(u) => u.union(&child),
+                                    None => child,
+                                });
+                            }
+                            if let Some(u) = union {
+                                bounds.set(Some(u));
                             }
                         }
                     })
                     .id("note-title-trigger")
-                    .when(!trash && has_outline, |d| {
-                        d.on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _: &MouseDownEvent, _window, cx| {
-                                this.toggle_outline(cx);
-                            }),
-                        )
+                    .when(outline_trigger, |d| {
+                        d.cursor_pointer()
+                            .hover(|s| s.bg(rgb(ACCENT_SOFT)))
+                            .when(self.outline_open, |d| d.bg(rgb(ACCENT_SOFT)))
+                            .on_hover(cx.listener(|this, hovered: &bool, _window, cx| {
+                                if this.title_trigger_hovered != *hovered {
+                                    this.title_trigger_hovered = *hovered;
+                                    cx.notify();
+                                }
+                            }))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _: &MouseDownEvent, _window, cx| {
+                                    this.toggle_outline(cx);
+                                }),
+                            )
+                    })
+                    .when(outline_trigger, |d| {
+                        d.child(meta_icon(
+                            ICON_CHEVRON_DOWN,
+                            15.,
+                            if self.outline_open || self.title_trigger_hovered {
+                                ACCENT
+                            } else {
+                                TEXT_FAINT
+                            },
+                        ))
                     })
                     .child(
                         Input::new(&self.title_input)
@@ -1184,7 +1219,9 @@ impl AppView {
                             .font_weight(FontWeight(650.))
                             .px(px(0.))
                             .py(px(0.))
-                            .h(px(32.)),
+                            .h(px(32.))
+                            .flex_1()
+                            .min_w_0(),
                     ),
             )
             .child(meta)
@@ -2371,6 +2408,7 @@ fn nav_icon(glyph: &'static str, size: f32) -> Div {
 /// alpha-mask SVGs instead.
 const ICON_BOOK: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3.6C6.6 2.6 4.8 2.3 2.4 2.5v10.2c2.4-.2 4.2.1 5.6 1.1 1.4-1 3.2-1.3 5.6-1.1V2.5C11.2 2.3 9.4 2.6 8 3.6z"/><path d="M8 3.6v10.2"/></svg>"##;
 const ICON_TRASH: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3.3 4.4h9.4M6.2 4.4V2.9h3.6v1.5M4.5 4.4l.5 8.7h6l.5-8.7M6.6 6.9v4M9.4 6.9v4"/></svg>"##;
+const ICON_CHEVRON_DOWN: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.2 8 10.2l4-4"/></svg>"##;
 
 fn meta_icon(data: &'static [u8], size: f32, color: u32) -> Svg {
     svg()

@@ -109,6 +109,9 @@ pub struct AppView {
     pub roundtrip_readonly: bool,
     pub editor_scroll: ScrollHandle,
     pub outline_open: bool,
+    /// Whether the pointer is over the title trigger; turns the dropdown
+    /// chevron accent-colored alongside the hover background.
+    pub title_trigger_hovered: bool,
     /// Window-space bounds of the note title trigger, refreshed during
     /// prepaint; lets the open drawer ignore presses on the title itself.
     pub title_trigger_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
@@ -203,6 +206,7 @@ impl AppView {
             roundtrip_readonly: false,
             editor_scroll: ScrollHandle::new(),
             outline_open: false,
+            title_trigger_hovered: false,
             title_trigger_bounds: Rc::new(Cell::new(None)),
             expanded: HashSet::new(),
             sync: SyncUi::default(),
