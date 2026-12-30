@@ -181,7 +181,13 @@ impl NodeCache {
                 // language label (it only appears when `lang` is absent). Carry
                 // the language in `meta` instead so the syntax highlighter can
                 // still read it; the document model keeps the real meta.
-                let code = CodeBlock::new(code.into(), None, None::<Span>)
+                // The span is not a source range here: the shared renderer keys
+                // a code block's horizontal scroll state (and element id) by
+                // `span.start`, so the block id keeps every block's scroll
+                // handle distinct, including blocks nested in lists.
+                let key = id.as_u64() as usize;
+                let span = Span { start: key, end: key };
+                let code = CodeBlock::new(code.into(), None, Some(span))
                     .with_meta(lang.clone())
                     .with_leaf_key(id.as_u64());
                 BlockNode::CodeBlock(code)

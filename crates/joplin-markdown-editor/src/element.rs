@@ -15,7 +15,8 @@ use gpui::{
     AnyElement, App, Bounds, CursorStyle, DefiniteLength, DispatchPhase, Edges, Element, ElementId,
     ElementInputHandler, Entity, GlobalElementId, Hitbox, HitboxBehavior, Hsla, ImageSource,
     InspectorElementId, InteractiveElement, IntoElement, LayoutId, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Refineable, RenderOnce, Role, SharedUri,
+    MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Refineable, RenderOnce, Role, ScrollHandle,
+    SharedUri,
     StatefulInteractiveElement, Style, StyleRefinement, Styled, TextStyle, Window, canvas, div,
     fill, point, px, size,
 };
@@ -26,6 +27,7 @@ use gpui_kit::base::StyledExt as _;
 use gpui_kit::base::text::editor_host::{
     BlockNode, FlowPosition, RenderContext, collect_leaf_geometry,
 };
+use gpui_kit::base::{Scrollbar, ScrollbarMode};
 
 /// Items per cull unit of a long top-level list.
 const LIST_CHUNK: usize = 32;
@@ -315,6 +317,32 @@ impl RenderOnce for BlockEditor {
                     _ => {
                         let rendered =
                             node.render(node_ix, flow.last(is_last_node), &node_cx, window, cx);
+                        // The shared renderer scrolls overflowing code blocks
+                        // sideways on the wheel but paints no horizontal
+                        // scrollbar. Overlay one bound to the same keyed scroll
+                        // handle it tracks (`block_element_id` uses the block's
+                        // `span.start`, see `direct.rs`).
+                        let rendered = match node {
+                            BlockNode::CodeBlock(_) => {
+                                let key = ("codeblock-scroll", unit.id.as_u64() as usize);
+                                let handle = window
+                                    .use_keyed_state(key, cx, |_, _| ScrollHandle::default())
+                                    .read(cx)
+                                    .clone();
+                                div()
+                                    .relative()
+                                    .w_full()
+                                    .min_w_0()
+                                    .child(rendered)
+                                    .child(
+                                        Scrollbar::horizontal(&handle)
+                                            .id(("codeblock-scrollbar", unit.id.as_u64() as usize))
+                                            .mode(ScrollbarMode::Always),
+                                    )
+                                    .into_any_element()
+                            }
+                            _ => rendered,
+                        };
                         if unit.items.is_none()
                             && let Some(caption) =
                                 super::chrome::image_caption_row(&self.state, unit.id, cx)
