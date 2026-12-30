@@ -1052,6 +1052,39 @@ impl BlockEditorState {
         }
     }
 
+    /// Vertical centre of the first laid-out line of `anchor` (a child of
+    /// top-level `top`), so the gutter buttons align with that text line.
+    fn first_line_center(&self, top: BlockId, anchor: BlockId) -> Option<Pixels> {
+        let frame = self.frame.borrow();
+        let mut first: Option<(Pixels, Pixels)> = None;
+        for leaf in &frame.leaves {
+            let path = self.model.doc.path(leaf.info.block);
+            if path.get(1) != Some(&top) {
+                continue;
+            }
+            if leaf.info.block == anchor || path.get(2) == Some(&anchor) {
+                let b = leaf.bounds();
+                if first.is_none_or(|(top, _)| b.top() < top) {
+                    first = Some((b.top(), b.top() + leaf.line_height() / 2.));
+                }
+            }
+        }
+        first.map(|(_, center)| center)
+    }
+
+    /// Top of the gutter buttons for hovering `top`: they line up with the
+    /// vertical centre of the first text line of the block they belong to
+    /// (never above the gutter's own clamped top).
+    pub(crate) fn gutter_button_top(&self, top: BlockId) -> Option<Pixels> {
+        let b = self.gutter_bounds(top)?;
+        let anchor = self.hover_anchor.unwrap_or(top);
+        Some(
+            self.first_line_center(top, anchor)
+                .map(|center| (center - px(GUTTER_BTN / 2.)).max(b.top()))
+                .unwrap_or(b.top() + px(1.)),
+        )
+    }
+
     fn block_bounds_borrowed(
         &self,
         frame: &super::frame::FrameLayout,
@@ -1638,6 +1671,7 @@ pub(crate) fn render_chrome(state: &Entity<BlockEditorState>, cx: &App) -> Vec<A
     if !s.is_readonly()
         && let Some(block) = s.hover_block
         && let Some(b) = s.gutter_bounds(block)
+        && let Some(btn_top) = s.gutter_button_top(block)
         && b.left() >= px(PLUS_OFFSET + 4.)
     {
         // The buttons act on what the gutter hangs beside: the hovered list
@@ -1681,7 +1715,7 @@ pub(crate) fn render_chrome(state: &Entity<BlockEditorState>, cx: &App) -> Vec<A
                     });
                 });
             out.push(anchored_overlay(
-                point(b.left() - px(PLUS_OFFSET), b.top() + px(1.)),
+                point(b.left() - px(PLUS_OFFSET), btn_top),
                 btn,
             ));
         }
@@ -1742,7 +1776,7 @@ pub(crate) fn render_chrome(state: &Entity<BlockEditorState>, cx: &App) -> Vec<A
                     ),
                 );
             out.push(anchored_overlay(
-                point(b.left() - px(HANDLE_OFFSET), b.top() + px(1.)),
+                point(b.left() - px(HANDLE_OFFSET), btn_top),
                 handle,
             ));
         }

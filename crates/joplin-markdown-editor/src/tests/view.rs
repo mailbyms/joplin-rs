@@ -4172,6 +4172,31 @@ fn gutter_hangs_beside_the_hovered_item_of_a_long_list(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
+fn gutter_buttons_are_centred_on_the_first_text_line(cx: &mut TestAppContext) {
+    cx.update(crate::init_for_tests);
+    let (editor, cx) = open_with_gutter(cx, "alpha\n\nsecond");
+    let alpha = editor.read_with(cx, |e, _| {
+        e.model().document().leaves().next().unwrap().id()
+    });
+    let (line_top, line_height, probe) = editor.read_with(cx, |e, _| {
+        let frame = e.frame.borrow();
+        let leaf = frame.leaf(alpha).expect("alpha is laid out");
+        (leaf.bounds().top(), leaf.line_height(), leaf.bounds().center())
+    });
+    cx.simulate_mouse_move(probe, None, Modifiers::none());
+    draw(cx);
+    let button_top = editor.read_with(cx, |e, _| {
+        let block = e.hover_block.expect("a block under the pointer");
+        e.gutter_button_top(block).expect("button top")
+    });
+    assert_eq!(
+        button_top + px(10.),
+        line_top + line_height / 2.,
+        "the 20px gutter buttons centre on the line's vertical centre"
+    );
+}
+
+#[gpui::test]
 fn d20_grab_cursor_over_a_grip(cx: &mut TestAppContext) {
     let (editor, cx) = open(cx, ALIGNED);
     let over = editor.read_with(cx, |e, _| {
