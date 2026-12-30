@@ -1146,22 +1146,46 @@ impl AppView {
             .child(div().opacity(0.55).child("·"))
             .child(format!("更新于 {}", format_updated(active.updated_time)));
 
+        let has_outline = self.rendered.as_ref().is_some_and(|r| !r.outline.is_empty());
         let title_row = div()
             .flex()
             .items_center()
             .gap(px(18.))
             .child(
-                div().flex_1().min_w_0().child(
-                    Input::new(&self.title_input)
-                        .appearance(false)
-                        .bordered(false)
-                        .disabled(trash)
-                        .text_size(px(23.))
-                        .font_weight(FontWeight(650.))
-                        .px(px(0.))
-                        .py(px(0.))
-                        .h(px(32.)),
-                ),
+                // The note title doubles as the outline trigger: clicking it
+                // unfolds the outline below the header, and the stored bounds
+                // let the open drawer tell an outside click from a toggle.
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .on_children_prepainted({
+                        let bounds = self.title_trigger_bounds.clone();
+                        move |children, _window, _cx| {
+                            if let Some(child) = children.first() {
+                                bounds.set(Some(*child));
+                            }
+                        }
+                    })
+                    .id("note-title-trigger")
+                    .when(!trash && has_outline, |d| {
+                        d.on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _: &MouseDownEvent, _window, cx| {
+                                this.toggle_outline(cx);
+                            }),
+                        )
+                    })
+                    .child(
+                        Input::new(&self.title_input)
+                            .appearance(false)
+                            .bordered(false)
+                            .disabled(trash)
+                            .text_size(px(23.))
+                            .font_weight(FontWeight(650.))
+                            .px(px(0.))
+                            .py(px(0.))
+                            .h(px(32.)),
+                    ),
             )
             .child(meta)
             .when(!trash, |d| {
@@ -1249,98 +1273,13 @@ impl AppView {
         }
 
         // Body
-        let has_outline = self.rendered.as_ref().is_some_and(|r| !r.outline.is_empty());
-        let mut body = div()
+        let body = div()
             .relative()
             .flex_1()
             .min_h_0()
             .w_full()
             .overflow_hidden()
             .child(self.render_editor_body(trash, window, cx));
-        if has_outline {
-            let banner_shown = !trash
-                && self.view_mode == ViewMode::Wysiwyg
-                && self.roundtrip_notice.is_some();
-            let icon_color = if self.outline_open { ACCENT } else { TEXT_FAINT };
-            let icon_hover = if self.outline_open { ACCENT } else { TEXT_SOFT };
-            // The trigger only opens the drawer: hovering it unfolds the
-            // panel underneath the pointer, and leaving both folds it away.
-            body = body.child(
-                div()
-                    .id("outline-toggle")
-                    .group("outline-toggle")
-                    .absolute()
-                    .left(px(10.))
-                    .top(px(if banner_shown { 46. } else { 10. }))
-                    .w(px(28.))
-                    .h(px(28.))
-                    .rounded(px(8.))
-                    .border_1()
-                    .border_color(rgb(if self.outline_open { 0xc7d7f7 } else { BORDER_SOFT }))
-                    .bg(if self.outline_open {
-                        rgb(ACCENT_SOFT)
-                    } else {
-                        rgba(0xffffffd1)
-                    })
-                    .text_color(rgb(if self.outline_open { ACCENT } else { TEXT_FAINT }))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .shadow(vec![
-                        BoxShadow::new(px(0.), px(1.), rgba(0x17255414).into()).blur_radius(px(3.)),
-                    ])
-                    .when(self.outline_open, |d| d.hover(|s| s.bg(rgb(0xe3ecfd))))
-                    .when(!self.outline_open, |d| {
-                        d.hover(|s| {
-                            s.bg(rgb(0xffffff))
-                                .text_color(rgb(TEXT_SOFT))
-                                .border_color(rgb(0xcdd8ea))
-                        })
-                    })
-                    .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
-                        this.set_outline_toggle_hovered(*hovered, window, cx);
-                    }))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
-                        this.open_outline(cx);
-                    }))
-                    .child(
-                        // Panel-outline glyph from the original drawer button:
-                        // a rounded frame with a reading rail down its left.
-                        div()
-                            .relative()
-                            .w(px(15.))
-                            .h(px(15.))
-                            .child(
-                                div()
-                                    .absolute()
-                                    .left(px(1.2))
-                                    .top(px(1.7))
-                                    .w(px(13.6))
-                                    .h(px(12.6))
-                                    .rounded(px(2.8))
-                                    .border(px(1.5))
-                                    .border_color(rgb(icon_color))
-                                    .group_hover("outline-toggle", move |s| {
-                                        s.border_color(rgb(icon_hover))
-                                    }),
-                            )
-                            .child(
-                                div()
-                                    .absolute()
-                                    .left(px(4.35))
-                                    .top(px(4.65))
-                                    .w(px(1.5))
-                                    .h(px(6.7))
-                                    .rounded(px(0.75))
-                                    .bg(rgb(icon_color))
-                                    .group_hover("outline-toggle", move |s| {
-                                        s.bg(rgb(icon_hover))
-                                    }),
-                            ),
-                    ),
-            );
-        }
 
         let mut workspace = div()
             .relative()
@@ -1359,9 +1298,10 @@ impl AppView {
         workspace.into_any_element()
     }
 
-    /// The drawer that unfolds from the top-left toggle: its height follows
-    /// the heading list (capped above the status bar, scrolling when longer)
-    /// and it folds away as soon as the pointer leaves it.
+    /// The drawer that unfolds below the note title: its height follows the
+    /// heading list (capped above the status bar, scrolling when longer) and
+    /// it stays open until the title is clicked again, an item is chosen, or
+    /// the pointer presses anywhere outside it.
     fn render_outline_panel(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let outline: Vec<(u8, String, usize)> = self
             .rendered
@@ -1403,9 +1343,19 @@ impl AppView {
                 BoxShadow::new(px(2.), px(0.), rgba(0x1725540d).into()).blur_radius(px(6.)),
             ])
             .overflow_y_scroll()
-            .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
-                this.set_outline_panel_hovered(*hovered, window, cx);
-            }))
+            .on_mouse_down_out({
+                let title_bounds = self.title_trigger_bounds.clone();
+                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                    // Clicks on the title toggle the drawer themselves; any
+                    // other press outside dismisses it.
+                    let on_title = title_bounds
+                        .get()
+                        .is_some_and(|bounds| bounds.contains(&window.mouse_position()));
+                    if !on_title {
+                        this.close_outline(cx);
+                    }
+                })
+            })
             .child(
                 div()
                     .h(px(16.))

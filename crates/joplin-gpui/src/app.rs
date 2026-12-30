@@ -13,8 +13,10 @@ use joplin_core::state::AppState;
 use joplin_core::sync;
 use joplin_core::sync::engine::{SyncProgress, SyncResult};
 use markdown_editor::{BlockEditorEvent, BlockEditorState, BlockId, PasteRequest};
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -107,13 +109,9 @@ pub struct AppView {
     pub roundtrip_readonly: bool,
     pub editor_scroll: ScrollHandle,
     pub outline_open: bool,
-    /// Pointer currently rests on the floating outline toggle.
-    pub outline_toggle_hovered: bool,
-    /// Pointer currently rests inside the expanded outline panel.
-    pub outline_panel_hovered: bool,
-    /// Pending delayed collapse of the outline panel; replaced/dropped to
-    /// cancel it.
-    pub outline_close_task: Option<Task<()>>,
+    /// Window-space bounds of the note title trigger, refreshed during
+    /// prepaint; lets the open drawer ignore presses on the title itself.
+    pub title_trigger_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     pub expanded: HashSet<String>,
     pub sync: SyncUi,
     pub modal: Modal,
@@ -205,9 +203,7 @@ impl AppView {
             roundtrip_readonly: false,
             editor_scroll: ScrollHandle::new(),
             outline_open: false,
-            outline_toggle_hovered: false,
-            outline_panel_hovered: false,
-            outline_close_task: None,
+            title_trigger_bounds: Rc::new(Cell::new(None)),
             expanded: HashSet::new(),
             sync: SyncUi::default(),
             modal: Modal::None,
@@ -677,6 +673,7 @@ impl AppView {
             Ok(note) => {
                 self.active_editable = true;
                 let title = note.title.clone();
+                self.outline_open = false;
                 self.active = Some(note);
                 self.dirty = false;
                 self.status = SaveStatus::Saved;
@@ -704,6 +701,7 @@ impl AppView {
                 let title = detail.note.title.clone();
                 self.active = Some(detail.note);
                 self.active_editable = false;
+                self.outline_open = false;
                 self.rendered = Some(detail.rendered);
                 self.dirty = false;
                 self.status = SaveStatus::Saved;
@@ -1090,69 +1088,18 @@ impl AppView {
 
     // ---------------------------------------------------------- outline
 
-    /// Expand the outline drawer (hovering the toggle or the drawer itself).
-    pub fn open_outline(&mut self, cx: &mut Context<Self>) {
-        self.outline_close_task = None;
-        if !self.outline_open {
-            self.outline_open = true;
+    /// Toggle the outline drawer hanging below the note title.
+    pub fn toggle_outline(&mut self, cx: &mut Context<Self>) {
+        self.outline_open = !self.outline_open;
+        cx.notify();
+    }
+
+    /// Dismiss the outline drawer (outside press or after jumping).
+    pub fn close_outline(&mut self, cx: &mut Context<Self>) {
+        if self.outline_open {
+            self.outline_open = false;
             cx.notify();
         }
-    }
-
-    pub fn set_outline_toggle_hovered(
-        &mut self,
-        hovered: bool,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.outline_toggle_hovered = hovered;
-        if hovered {
-            self.outline_panel_hovered = false;
-            self.open_outline(cx);
-        } else {
-            self.close_outline_soon(160, window, cx);
-        }
-    }
-
-    pub fn set_outline_panel_hovered(
-        &mut self,
-        hovered: bool,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.outline_panel_hovered = hovered;
-        if hovered {
-            // The expanded drawer covers the toggle, so the pointer can only
-            // be over one of the two at a time.
-            self.outline_toggle_hovered = false;
-            self.open_outline(cx);
-        } else {
-            self.close_outline_soon(80, window, cx);
-        }
-    }
-
-    /// Collapse after a short grace period so the pointer can travel between
-    /// the toggle and its drawer (matching the original WebView behaviour).
-    fn close_outline_soon(&mut self, delay_ms: u64, window: &Window, cx: &mut Context<Self>) {
-        self.outline_close_task = None;
-        if !self.outline_open {
-            return;
-        }
-        self.outline_close_task = Some(cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(delay_ms))
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                this.outline_close_task = None;
-                if this.outline_open
-                    && !this.outline_toggle_hovered
-                    && !this.outline_panel_hovered
-                {
-                    this.outline_open = false;
-                    cx.notify();
-                }
-            });
-        }));
     }
 
     pub fn jump_to_outline(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -1180,6 +1127,7 @@ impl AppView {
                 });
             }
         }
+        self.outline_open = false;
         cx.notify();
     }
 
