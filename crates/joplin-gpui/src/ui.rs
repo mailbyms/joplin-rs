@@ -1,6 +1,7 @@
 //! Rendering for [`AppView`]: shell, sidebar, note list, editor chrome, modals.
 
 use crate::app::*;
+use crate::outline::*;
 use crate::theme::*;
 use crate::{
     About, FocusSearch, NewNote, QuitApp, SaveAndSync, SyncNow, SyncPreview, SyncSettings,
@@ -1252,9 +1253,14 @@ impl AppView {
             let banner_shown = !trash
                 && self.view_mode == ViewMode::Wysiwyg
                 && self.roundtrip_notice.is_some();
+            let icon_color = if self.outline_open { ACCENT } else { TEXT_FAINT };
+            let icon_hover = if self.outline_open { ACCENT } else { TEXT_SOFT };
+            // The trigger only opens the drawer: hovering it unfolds the
+            // panel underneath the pointer, and leaving both folds it away.
             body = body.child(
                 div()
                     .id("outline-toggle")
+                    .group("outline-toggle")
                     .absolute()
                     .left(px(10.))
                     .top(px(if banner_shown { 46. } else { 10. }))
@@ -1284,81 +1290,52 @@ impl AppView {
                                 .border_color(rgb(0xcdd8ea))
                         })
                     })
-                    .child(div().text_size(px(15.)).line_height(px(15.)).child("▤"))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.outline_open = !this.outline_open;
-                        cx.notify();
-                    })),
+                    .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
+                        this.set_outline_toggle_hovered(*hovered, window, cx);
+                    }))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                        this.open_outline(cx);
+                    }))
+                    .child(
+                        // Panel-outline glyph from the original drawer button:
+                        // a rounded frame with a reading rail down its left.
+                        div()
+                            .relative()
+                            .w(px(15.))
+                            .h(px(15.))
+                            .child(
+                                div()
+                                    .absolute()
+                                    .left(px(1.2))
+                                    .top(px(1.7))
+                                    .w(px(13.6))
+                                    .h(px(12.6))
+                                    .rounded(px(2.8))
+                                    .border(px(1.5))
+                                    .border_color(rgb(icon_color))
+                                    .group_hover("outline-toggle", move |s| {
+                                        s.border_color(rgb(icon_hover))
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .absolute()
+                                    .left(px(4.35))
+                                    .top(px(4.65))
+                                    .w(px(1.5))
+                                    .h(px(6.7))
+                                    .rounded(px(0.75))
+                                    .bg(rgb(icon_color))
+                                    .group_hover("outline-toggle", move |s| {
+                                        s.bg(rgb(icon_hover))
+                                    }),
+                            ),
+                    ),
             );
         }
 
-        if self.outline_open && !trash {
-            let outline: Vec<(u8, String, usize)> = self
-                .rendered
-                .as_ref()
-                .map(|r| {
-                    r.outline
-                        .iter()
-                        .enumerate()
-                        .map(|(i, item)| (item.level, item.text.clone(), i))
-                        .collect()
-                })
-                .unwrap_or_default();
-            let panel = div()
-                .id("outline-panel")
-                .absolute()
-                .top_0()
-                .left_0()
-                .bottom_0()
-                .w(px(240.))
-                .bg(rgb(0xf2f5fb))
-                .border_r_1()
-                .border_color(rgb(BORDER))
-                .p_3()
-                .overflow_y_scroll()
-                .flex()
-                .flex_col()
-                .gap_0p5()
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(TEXT_SOFT))
-                        .mb_1()
-                        .child("大纲"),
-                )
-                .children(outline.into_iter().map(|(level, text, index)| {
-                    div()
-                        .id(("outline-item", index))
-                        .py_1()
-                        .pl(px((level.saturating_sub(1) as f32) * 12.))
-                        .pr_1()
-                        .rounded(px(5.))
-                        .cursor_pointer()
-                        .text_size(px(12.5))
-                        .truncate()
-                        .text_color(rgb(TEXT_SOFT))
-                        .hover(|s| s.bg(rgb(BG_HOVER)).text_color(rgb(TEXT)))
-                        .child(if text.is_empty() { "（无标题）".into() } else { text })
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                            this.jump_to_outline(index, window, cx);
-                        }))
-                }));
-            return div()
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .flex()
-                .flex_col()
-                .bg(rgb(BG))
-                .child(header)
-                .child(body)
-                .child(self.render_status_bar(cx))
-                .child(panel)
-                .into_any_element();
-        }
-
-        div()
+        let mut workspace = div()
+            .relative()
             .flex_1()
             .min_w_0()
             .h_full()
@@ -1367,7 +1344,115 @@ impl AppView {
             .bg(rgb(BG))
             .child(header)
             .child(body)
-            .child(self.render_status_bar(cx))
+            .child(self.render_status_bar(cx));
+        if self.outline_open && !trash && has_outline {
+            workspace = workspace.child(self.render_outline_panel(window, cx));
+        }
+        workspace.into_any_element()
+    }
+
+    /// The drawer that unfolds from the top-left toggle: its height follows
+    /// the heading list (capped above the status bar, scrolling when longer)
+    /// and it folds away as soon as the pointer leaves it.
+    fn render_outline_panel(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let outline: Vec<(u8, String, usize)> = self
+            .rendered
+            .as_ref()
+            .map(|r| {
+                r.outline
+                    .iter()
+                    .enumerate()
+                    .map(|(i, item)| (item.level, item.text.clone(), i))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let height = outline_panel_height(outline.len(), window.viewport_size().height);
+        div()
+            .id("outline-panel")
+            .occlude()
+            .absolute()
+            .left_0()
+            .top(px(OUTLINE_TOP))
+            .w(px(OUTLINE_W))
+            .h(height)
+            .pt(px(OUTLINE_PAD_TOP))
+            .pb(px(OUTLINE_PAD_BOTTOM))
+            .pl(px(16.))
+            .pr(px(12.))
+            .rounded_tr(px(12.))
+            .rounded_br(px(12.))
+            .border_t_1()
+            .border_r_1()
+            .border_b_1()
+            .border_color(rgb(BORDER_SOFT))
+            .bg(rgba(0xfdfefff7))
+            .shadow(vec![
+                BoxShadow::new(px(10.), px(0.), rgba(0x1725541f).into()).blur_radius(px(28.)),
+                BoxShadow::new(px(2.), px(0.), rgba(0x1725540d).into()).blur_radius(px(6.)),
+            ])
+            .overflow_y_scroll()
+            .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
+                this.set_outline_panel_hovered(*hovered, window, cx);
+            }))
+            .child(
+                div()
+                    .h(px(16.))
+                    .mb(px(8.))
+                    .flex()
+                    .items_center()
+                    .text_size(px(11.))
+                    .line_height(px(16.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(TEXT_FAINT))
+                    .child("大纲"),
+            )
+            .children(outline.into_iter().map(|(level, text, index)| {
+                self.outline_item(level, text, index, cx)
+            }))
+            .into_any_element()
+    }
+
+    fn outline_item(
+        &self,
+        level: u8,
+        text: String,
+        index: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let label = if text.is_empty() { "（无标题）".to_string() } else { text };
+        let pad_left = match level {
+            0 | 1 => 5.,
+            2 => 14.,
+            3 => 22.,
+            4 => 30.,
+            5 => 38.,
+            _ => 46.,
+        };
+        div()
+            .id(("outline-item", index))
+            .h(px(OUTLINE_ITEM_H))
+            .w_full()
+            .flex()
+            .items_center()
+            .pl(px(pad_left))
+            .pr(px(5.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(rgba(0x00000000))
+            .cursor_pointer()
+            .text_size(px(12.))
+            .line_height(px(17.))
+            .text_color(rgb(if level <= 1 { TEXT } else { TEXT_SOFT }))
+            .when(level <= 1, |d| d.font_weight(FontWeight::SEMIBOLD))
+            .hover(|s| {
+                s.bg(rgb(0xdbe7fb))
+                    .border_color(rgb(0xb4c9f2))
+                    .text_color(rgb(ACCENT))
+            })
+            .child(div().flex_1().min_w_0().truncate().child(label))
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                this.jump_to_outline(index, window, cx);
+            }))
             .into_any_element()
     }
 

@@ -2,6 +2,7 @@
 
 mod app;
 mod editor;
+mod outline;
 mod pdf;
 mod resources;
 mod roundtrip;

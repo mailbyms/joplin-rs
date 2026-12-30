@@ -107,6 +107,13 @@ pub struct AppView {
     pub roundtrip_readonly: bool,
     pub editor_scroll: ScrollHandle,
     pub outline_open: bool,
+    /// Pointer currently rests on the floating outline toggle.
+    pub outline_toggle_hovered: bool,
+    /// Pointer currently rests inside the expanded outline panel.
+    pub outline_panel_hovered: bool,
+    /// Pending delayed collapse of the outline panel; replaced/dropped to
+    /// cancel it.
+    pub outline_close_task: Option<Task<()>>,
     pub expanded: HashSet<String>,
     pub sync: SyncUi,
     pub modal: Modal,
@@ -198,6 +205,9 @@ impl AppView {
             roundtrip_readonly: false,
             editor_scroll: ScrollHandle::new(),
             outline_open: false,
+            outline_toggle_hovered: false,
+            outline_panel_hovered: false,
+            outline_close_task: None,
             expanded: HashSet::new(),
             sync: SyncUi::default(),
             modal: Modal::None,
@@ -1072,6 +1082,71 @@ impl AppView {
     }
 
     // ---------------------------------------------------------- outline
+
+    /// Expand the outline drawer (hovering the toggle or the drawer itself).
+    pub fn open_outline(&mut self, cx: &mut Context<Self>) {
+        self.outline_close_task = None;
+        if !self.outline_open {
+            self.outline_open = true;
+            cx.notify();
+        }
+    }
+
+    pub fn set_outline_toggle_hovered(
+        &mut self,
+        hovered: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.outline_toggle_hovered = hovered;
+        if hovered {
+            self.outline_panel_hovered = false;
+            self.open_outline(cx);
+        } else {
+            self.close_outline_soon(160, window, cx);
+        }
+    }
+
+    pub fn set_outline_panel_hovered(
+        &mut self,
+        hovered: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.outline_panel_hovered = hovered;
+        if hovered {
+            // The expanded drawer covers the toggle, so the pointer can only
+            // be over one of the two at a time.
+            self.outline_toggle_hovered = false;
+            self.open_outline(cx);
+        } else {
+            self.close_outline_soon(80, window, cx);
+        }
+    }
+
+    /// Collapse after a short grace period so the pointer can travel between
+    /// the toggle and its drawer (matching the original WebView behaviour).
+    fn close_outline_soon(&mut self, delay_ms: u64, window: &Window, cx: &mut Context<Self>) {
+        self.outline_close_task = None;
+        if !self.outline_open {
+            return;
+        }
+        self.outline_close_task = Some(cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(delay_ms))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.outline_close_task = None;
+                if this.outline_open
+                    && !this.outline_toggle_hovered
+                    && !this.outline_panel_hovered
+                {
+                    this.outline_open = false;
+                    cx.notify();
+                }
+            });
+        }));
+    }
 
     pub fn jump_to_outline(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.selection == Selection::Trash {
