@@ -1102,7 +1102,7 @@ impl AppView {
         let mut meta = div()
             .flex_none()
             .flex()
-            .items_baseline()
+            .items_center()
             .gap(px(6.))
             .text_size(px(11.5))
             .text_color(rgb(TEXT_FAINT))
