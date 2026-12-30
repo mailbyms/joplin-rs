@@ -928,7 +928,7 @@ impl BlockEditorState {
         for leaf in &frame.leaves {
             let path = self.model.doc.path(leaf.info.block);
             if path.get(1) == Some(&block) {
-                let b = leaf.bounds();
+                let b = leaf.layout_bounds();
                 out = Some(match out {
                     Some(o) => o.union(&b),
                     None => b,
@@ -1017,7 +1017,7 @@ impl BlockEditorState {
                 continue;
             }
             if leaf.info.block == anchor || path.get(2) == Some(&anchor) {
-                let b = leaf.bounds();
+                let b = leaf.layout_bounds();
                 out = Some(match out {
                     Some(o) => o.union(&b),
                     None => b,
@@ -1064,7 +1064,7 @@ impl BlockEditorState {
                 continue;
             }
             if leaf.info.block == anchor || path.get(2) == Some(&anchor) {
-                let b = leaf.bounds();
+                let b = leaf.layout_bounds();
                 if first.is_none_or(|(top, _)| b.top() < top) {
                     first = Some((b.top(), b.top() + leaf.line_height() / 2.));
                 }
@@ -1095,7 +1095,7 @@ impl BlockEditorState {
         for leaf in &frame.leaves {
             let path = self.model.doc.path(leaf.info.block);
             if path.get(1) == Some(&block) {
-                let b = leaf.bounds();
+                let b = leaf.layout_bounds();
                 out = Some(match out {
                     Some(o) => o.union(&b),
                     None => b,
@@ -1115,7 +1115,7 @@ impl BlockEditorState {
             let Some(BlockKindData::CodeBlock { .. }) = self.model.doc.kind(block) else {
                 continue;
             };
-            let b = leaf.bounds();
+            let b = leaf.layout_bounds();
             let top = b.top() - px(CODE_PAD_TOP + CODE_BORDER);
             let bottom = b.bottom() + px(15.);
             let left = b.left() - px(45.);
@@ -1593,7 +1593,7 @@ pub(crate) fn paint_code_line_numbers(
                 continue;
             };
             let count = code.bytes().filter(|b| *b == b'\n').count() + 1;
-            let b = leaf.bounds();
+            let b = leaf.layout_bounds();
             blocks.push((
                 count,
                 leaf.caret_point(0).y,

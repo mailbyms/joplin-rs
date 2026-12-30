@@ -37,6 +37,7 @@ pub(crate) fn into_frame(
                 info: *info,
                 geometry,
                 align: ColumnAlign::None,
+                scroll_x: px(0.),
             });
         }
     }
@@ -51,11 +52,27 @@ pub(crate) struct LeafGeom {
     /// cell, so `LeafGeometry` positions are where the text is painted and
     /// need no correction; the alignment only feeds `layout_tables`.
     pub(crate) align: ColumnAlign,
+    /// Horizontal scroll offset of the code block this leaf belongs to
+    /// (negative once scrolled right). The reported geometry is shifted by
+    /// it, so the fixed block box can be recovered with [`Self::layout_bounds`].
+    pub(crate) scroll_x: Pixels,
 }
 
 impl LeafGeom {
     pub(crate) fn bounds(&self) -> Bounds<Pixels> {
         self.geometry.bounds()
+    }
+
+    /// Bounds before any horizontal scrolling of the code block clipping this
+    /// leaf: the fixed box the text scrolls inside. Vertical bounds are the
+    /// same as [`Self::bounds`].
+    pub(crate) fn layout_bounds(&self) -> Bounds<Pixels> {
+        let b = self.bounds();
+        if self.scroll_x == px(0.) {
+            b
+        } else {
+            Bounds::new(point(b.left() - self.scroll_x, b.top()), b.size)
+        }
     }
 
     pub(crate) fn line_height(&self) -> Pixels {

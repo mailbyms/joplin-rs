@@ -414,6 +414,11 @@ pub struct BlockEditorState {
     /// Last scroll offset seen by the element, to detect content moving
     /// under a still pointer (hover must follow the scrolled content).
     pub(crate) last_scroll_offset: RefCell<Option<Point<Pixels>>>,
+    /// Horizontal scroll handles of the code blocks rendered this frame,
+    /// captured during render (`BlockEditor::render`) so prepaint can read
+    /// their lively-updated offsets without a keyed lookup.
+    pub(crate) code_scroll_handles:
+        RefCell<std::collections::HashMap<BlockId, gpui::ScrollHandle>>,
     /// A scroll left the hover hit test to refresh once the frame covers the
     /// new viewport.
     pub(crate) hover_after_scroll: std::cell::Cell<bool>,
@@ -514,6 +519,7 @@ impl BlockEditorState {
             a11y_value: RefCell::default(),
             scroll_handle: Some(gpui::ScrollHandle::new()),
             last_scroll_offset: RefCell::new(None),
+            code_scroll_handles: RefCell::default(),
             hover_after_scroll: std::cell::Cell::new(false),
             reveal: Default::default(),
             reveal_at_top: Default::default(),

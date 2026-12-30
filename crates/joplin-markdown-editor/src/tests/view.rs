@@ -5173,3 +5173,58 @@ fn dragging_a_list_item_handle_reorders_that_item(cx: &mut TestAppContext) {
         "1. first\n2. third\n3. second\n\nend"
     );
 }
+
+/// A code block scrolling sideways moves its text, but its gutter handle and
+/// line-number column stay pinned to the fixed block box.
+#[gpui::test]
+fn sideways_code_block_keeps_gutter_pinned(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx, "```\nbody\n```");
+    cx.update(|_, cx| {
+        let mut code_block = gpui::StyleRefinement::default()
+            .px(gpui::px(16.))
+            .whitespace_nowrap();
+        code_block.overflow.x = Some(gpui::Overflow::Scroll);
+        gpui_kit::base::text::TextViewDefaults::new()
+            .with_style(gpui_kit::base::text::TextViewStyle::default().with_code_block(code_block))
+            .install(cx);
+    });
+    let long = format!("```\n{}\n```", "x".repeat(400));
+    editor.update(cx, |e, cx| {
+        e.set_source(&long, cx).unwrap();
+        cx.notify();
+    });
+    draw(cx);
+    draw(cx);
+    let block = editor.read_with(cx, |e, _| {
+        e.model().document().leaves().next().unwrap().id()
+    });
+    let handle = editor
+        .read_with(cx, |e, _| e.code_scroll_handles.borrow().get(&block).cloned())
+        .expect("code block scroll handle captured during render");
+    let measure = |editor: &Entity<BlockEditorState>, cx: &mut VisualTestContext| {
+        editor.read_with(cx, |e, _| {
+            let frame = e.frame.borrow();
+            let leaf = frame.leaf(block).expect("code block laid out");
+            (
+                leaf.bounds().left(),
+                leaf.layout_bounds().left(),
+                e.gutter_bounds(block).map(|b| b.left()),
+            )
+        })
+    };
+    let before = measure(&editor, cx);
+    handle.set_offset(gpui::point(gpui::px(-120.), gpui::px(0.)));
+    draw(cx);
+    draw(cx);
+    let after = measure(&editor, cx);
+    assert!(
+        after.0 < before.0,
+        "the code text scrolled left ({:?} -> {:?}), max {:?}, offset {:?}",
+        before.0,
+        after.0,
+        handle.max_offset(),
+        handle.offset(),
+    );
+    assert_eq!(after.1, before.1, "the block's fixed left edge stays put");
+    assert_eq!(after.2, before.2, "the gutter handle stays beside the block");
+}

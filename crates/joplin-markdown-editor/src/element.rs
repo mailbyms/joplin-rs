@@ -133,6 +133,7 @@ impl RenderOnce for BlockEditor {
         };
         let (focus, snapshot, backgrounds, extensions, keep, list_items) =
             self.state.update(cx, |state, _| {
+                state.code_scroll_handles.borrow_mut().clear();
                 let snapshot = state.snapshot();
                 let mut backgrounds: HashMap<u64, Vec<(Range<usize>, Hsla)>> = HashMap::new();
                 for (block, range) in state.selection_ranges() {
@@ -329,6 +330,14 @@ impl RenderOnce for BlockEditor {
                                     .use_keyed_state(key, cx, |_, _| ScrollHandle::default())
                                     .read(cx)
                                     .clone();
+                                // Keep the handle so prepaint can read the
+                                // current offset (keyed lookups depend on the
+                                // element-id stack and differ there).
+                                self.state
+                                    .read(cx)
+                                    .code_scroll_handles
+                                    .borrow_mut()
+                                    .insert(unit.id, handle.clone());
                                 div()
                                     .relative()
                                     .w_full()
@@ -639,6 +648,20 @@ impl Element for EditorRoot {
                 &self.snapshot.tables,
             );
             frame.content = Some(self.content_bounds.get());
+            // Code blocks scroll their text horizontally inside a box that
+            // stays put. The collected leaf geometry includes that offset, so
+            // note it per leaf to recover the fixed box for gutter handles and
+            // line numbers. The handles were captured during render; their
+            // offsets are live, so a scrollbar drag needs no re-render.
+            {
+                let state = self.state.read(cx);
+                let handles = state.code_scroll_handles.borrow();
+                for leaf in frame.leaves.iter_mut() {
+                    if let Some(handle) = handles.get(&leaf.info.block) {
+                        leaf.scroll_x = handle.offset().x;
+                    }
+                }
+            }
             {
                 let state = self.state.read(cx);
                 let doc = &state.model.doc;
@@ -795,7 +818,7 @@ impl Element for EditorRoot {
                     ids.iter()
                         .any(|id| *id == leaf.info.block || path.contains(id))
                 })
-                .map(|leaf| leaf.bounds())
+                .map(|leaf| leaf.layout_bounds())
                 .reduce(|a, b| a.union(&b))
         });
 
