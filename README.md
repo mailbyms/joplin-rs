@@ -30,6 +30,24 @@ cargo test -p joplin-gpui scan_real_notes -- --ignored --nocapture
 
 > 旧 Tauri + React 壳与 Node 构建链已移除；仓库只包含 `crates/` 下的 Rust 工作区，不依赖 Node。
 
+## 发布（GitHub Actions）
+
+推送 `v*` 标签即触发 `.github/workflows/release.yml`：`windows-latest` 编译单文件 `joplin-rs.exe`；`macos-latest`（Apple Silicon）编译后用 `scripts/package-macos.sh` 生成 `.app` 与 `.dmg`；最后汇总两个平台的产物创建 GitHub Release（自动生成 Release Notes）。标签版本必须与根 `Cargo.toml` 的 `version` 一致，否则流水线在构建前报错。
+
+```bash
+# 1. 更新 Cargo.toml 的 version 并提交（workflow 文件要先在 main 上，tag 才会用到它）
+git commit -am "chore(release): 0.5.3" && git push
+# 2. 打标签并推送，触发发布
+git tag v0.5.3 && git push origin v0.5.3
+```
+
+发布产物：
+
+- `Joplin-RS-<version>-windows-x64.exe`：Windows 可执行文件，图标已由 `build.rs` 内嵌。
+- `Joplin-RS-<version>-macos-arm64.dmg`：打开后把 `Joplin RS` 拖入 Applications。当前为 ad-hoc 签名、未公证，首次打开需**右键 → 打开**（或执行 `xattr -dr com.apple.quarantine "/Applications/Joplin RS.app"`）。
+
+工具链在 `rust-toolchain.toml` 中固定为 `nightly-2026-12-30`（与 workflow 中 `dtolnay/rust-toolchain` 的 `toolchain` 输入保持一致），不会每次拉取最新 nightly，保证本地与 CI 可复现。
+
 ## 数据目录
 
 所有运行时数据只写入应用自己的目录（可用 `JOPLIN_RS_DATA_DIR` 覆盖，便于隔离测试）：
