@@ -5228,3 +5228,80 @@ fn sideways_code_block_keeps_gutter_pinned(cx: &mut TestAppContext) {
     assert_eq!(after.1, before.1, "the block's fixed left edge stays put");
     assert_eq!(after.2, before.2, "the gutter handle stays beside the block");
 }
+
+/// The public clipboard and selection API a host wires into an editor context
+/// menu: Copy leaves the selection in place, Cut copies and deletes as one
+/// undo step, Paste inserts the clipboard, Select All covers the document, and
+/// a read-only editor refuses Cut / Paste while still allowing Copy.
+#[gpui::test]
+fn context_menu_actions_copy_cut_paste_and_select_all(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx, "alpha beta gamma");
+    assert!(
+        !editor.read_with(cx, |e, _| e.has_selection()),
+        "a caret is not a selection"
+    );
+
+    fn select(
+        editor: &Entity<BlockEditorState>,
+        cx: &mut VisualTestContext,
+        lo: usize,
+        hi: usize,
+    ) {
+        editor.update(cx, |e, cx| {
+            let id = e.model().document().leaves().next().unwrap().id();
+            e.set_selection(
+                BlockSelection::Text {
+                    anchor: BlockPosition::new(id, lo),
+                    head: BlockPosition::new(id, hi),
+                },
+                cx,
+            )
+            .unwrap();
+        });
+    }
+
+    select(&editor, cx, 6, 10); // "beta"
+    assert!(editor.read_with(cx, |e, _| e.has_selection()));
+
+    editor.update(cx, |e, cx| e.copy_selection(cx));
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|c| c.text()).unwrap(),
+        "beta"
+    );
+    assert_eq!(source(&editor, cx), "alpha beta gamma");
+    assert!(editor.read_with(cx, |e, _| e.has_selection()));
+
+    editor.update(cx, |e, cx| e.cut_selection(cx));
+    assert_eq!(source(&editor, cx), "alpha  gamma");
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|c| c.text()).unwrap(),
+        "beta"
+    );
+    editor.update(cx, |e, cx| e.undo(cx));
+    assert_eq!(source(&editor, cx), "alpha beta gamma");
+
+    select(&editor, cx, 6, 10);
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string("BETA".into()));
+    editor.update(cx, |e, cx| e.paste_from_clipboard(cx));
+    assert_eq!(source(&editor, cx), "alpha BETA gamma");
+
+    editor.update(cx, |e, cx| e.select_all(cx));
+    assert!(editor.read_with(cx, |e, _| e.has_selection()));
+    editor.update(cx, |e, cx| e.copy_selection(cx));
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|c| c.text()).unwrap(),
+        "alpha BETA gamma"
+    );
+
+    editor.update(cx, |e, cx| e.set_readonly(true, cx));
+    editor.update(cx, |e, cx| e.select_all(cx));
+    editor.update(cx, |e, cx| e.cut_selection(cx));
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string("x".into()));
+    editor.update(cx, |e, cx| e.paste_from_clipboard(cx));
+    assert_eq!(source(&editor, cx), "alpha BETA gamma");
+    editor.update(cx, |e, cx| e.copy_selection(cx));
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|c| c.text()).unwrap(),
+        "alpha BETA gamma"
+    );
+}

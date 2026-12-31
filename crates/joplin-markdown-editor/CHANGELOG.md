@@ -7,6 +7,11 @@ All notable changes to this crate are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `BlockEditorState::has_selection`, `copy_selection`, `cut_selection`,
+  `paste_from_clipboard` and `select_all`, so a host can wire the editor's
+  clipboard and selection actions into its own context menu.
+
 ## [0.7.0] - 2026-12-19
 
 ### Changed

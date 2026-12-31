@@ -134,7 +134,6 @@ enum Container {
         rows: Vec<Vec<Vec<Inline>>>,
         in_head: bool,
         cur_row: Vec<Vec<Inline>>,
-        cur_cell: Vec<Inline>,
     },
 }
 
@@ -157,7 +156,6 @@ fn parse_blocks(md: &str) -> Vec<Block> {
         wraps: Vec::new(),
         code: None,
         heading: None,
-        table_head: false,
     };
     for event in Parser::new_ext(md, options) {
         st.feed(event);
@@ -171,7 +169,6 @@ struct ParseState {
     wraps: Vec<InlineWrap>,
     code: Option<(String, String)>,
     heading: Option<u8>,
-    table_head: bool,
 }
 
 impl ParseState {
@@ -267,7 +264,6 @@ impl ParseState {
             Event::FootnoteReference(name) => {
                 self.inlines.push(Inline::Text(format!("[{name}]")))
             }
-            _ => {}
         }
     }
 
@@ -317,7 +313,6 @@ impl ParseState {
                     rows: Vec::new(),
                     in_head: false,
                     cur_row: Vec::new(),
-                    cur_cell: Vec::new(),
                 });
             }
             Tag::TableHead => {

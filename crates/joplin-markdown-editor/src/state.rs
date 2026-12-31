@@ -779,6 +779,12 @@ impl BlockEditorState {
         self.model.selection()
     }
 
+    /// Whether the selection covers anything beyond a bare caret. Hosts use
+    /// this to enable Cut / Copy in an editor context menu.
+    pub fn has_selection(&self) -> bool {
+        !self.selection().is_collapsed()
+    }
+
     /// Kind of the text block holding the caret, if any.
     pub fn block_kind_at_caret(&self) -> Option<BlockKind> {
         self.model.block_kind_at_caret()
@@ -896,6 +902,56 @@ impl BlockEditorState {
         if self.model.redo() {
             self.after_edit(EditOrigin::Redo, cx);
         }
+    }
+
+    // ---- clipboard and selection actions --------------------------------
+    //
+    // Public so a host can wire them into a context menu, in addition to the
+    // keyboard shortcuts bound on the editor's key context.
+
+    /// Copy the selection to the system clipboard, as the copy shortcut does.
+    pub fn copy_selection(&mut self, cx: &mut Context<Self>) {
+        let (text, kind) = self.selected_text();
+        if text.is_empty() {
+            return;
+        }
+        cx.write_to_clipboard(match kind.tag() {
+            Some(tag) => ClipboardItem::new_string_with_metadata(text, tag.to_string()),
+            None => ClipboardItem::new_string(text),
+        });
+    }
+
+    /// Cut the selection: copy it, then delete it as one edit.
+    pub fn cut_selection(&mut self, cx: &mut Context<Self>) {
+        if self.readonly {
+            return;
+        }
+        self.end_composition();
+        self.copy_selection(cx);
+        self.edit(
+            EditOrigin::Cut,
+            |m| m.run(EditorCommand::DeleteSelection).map(|_| ()),
+            cx,
+        );
+    }
+
+    /// Paste the system clipboard at the selection, as the paste shortcut
+    /// does. With [`ClipboardPolicy::Host`] this emits
+    /// [`BlockEditorEvent::PasteRequested`] for the owner to resolve.
+    pub fn paste_from_clipboard(&mut self, cx: &mut Context<Self>) {
+        if self.readonly {
+            return;
+        }
+        if let Some(item) = cx.read_from_clipboard() {
+            self.paste(item, false, cx);
+        }
+    }
+
+    /// Select the whole document.
+    pub fn select_all(&mut self, cx: &mut Context<Self>) {
+        self.end_composition();
+        let _ = self.model.run(EditorCommand::SelectAll);
+        self.selection_changed(cx);
     }
 
     /// The document as plain text for assistive technology (D8): leaves in
@@ -2325,9 +2381,7 @@ impl BlockEditorState {
         self.move_to(self.model.doc.last_caret(), true, cx);
     }
     pub(crate) fn on_select_all(&mut self, _: &SelectAll, _: &mut Window, cx: &mut Context<Self>) {
-        self.end_composition();
-        let _ = self.model.run(EditorCommand::SelectAll);
-        self.selection_changed(cx);
+        self.select_all(cx);
     }
     pub(crate) fn on_undo(&mut self, _: &Undo, _: &mut Window, cx: &mut Context<Self>) {
         self.end_composition();
@@ -2455,31 +2509,13 @@ impl BlockEditorState {
         let _ = self.run(EditorCommand::Outdent, cx);
     }
     pub(crate) fn on_copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
-        let (text, kind) = self.selected_text();
-        if text.is_empty() {
-            return;
-        }
-        cx.write_to_clipboard(match kind.tag() {
-            Some(tag) => ClipboardItem::new_string_with_metadata(text, tag.to_string()),
-            None => ClipboardItem::new_string(text),
-        });
+        self.copy_selection(cx);
     }
-    pub(crate) fn on_cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
-        self.end_composition();
-        self.on_copy(&Copy, window, cx);
-        self.edit(
-            EditOrigin::Cut,
-            |m| m.run(EditorCommand::DeleteSelection).map(|_| ()),
-            cx,
-        );
+    pub(crate) fn on_cut(&mut self, _: &Cut, _: &mut Window, cx: &mut Context<Self>) {
+        self.cut_selection(cx);
     }
     pub(crate) fn on_paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
-        if self.readonly {
-            return;
-        }
-        if let Some(item) = cx.read_from_clipboard() {
-            self.paste(item, false, cx);
-        }
+        self.paste_from_clipboard(cx);
     }
     pub(crate) fn on_native_paste(
         &mut self,

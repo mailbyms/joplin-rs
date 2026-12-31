@@ -358,7 +358,6 @@ impl AppView {
             .as_ref()
             .map(|b| b.data_dir.clone())
             .unwrap_or_default();
-        let weak = cx.entity().downgrade();
         div()
             .size_full()
             .flex()
@@ -417,7 +416,6 @@ impl AppView {
             .as_ref()
             .map(|b| b.data_dir.clone())
             .unwrap_or_default();
-        let weak = cx.entity().downgrade();
         div()
             .size_full()
             .flex()
@@ -667,16 +665,6 @@ impl AppView {
         let configured = self.sync.status.as_ref().is_some_and(|s| s.configured);
         let busy = self.sync.busy;
         let feed = self.sync.feed.join("。");
-        let last_sync = self.sync.status.as_ref().map(|s| s.last_sync_at).unwrap_or(0);
-        let sync_title = if configured {
-            if last_sync > 0 {
-                format!("上次同步：{} · 点击立即同步，右键打开同步设置", format_full_time(last_sync))
-            } else {
-                "还没有成功同步过 · 点击立即同步，右键打开同步设置".to_string()
-            }
-        } else {
-            "尚未配置 WebDAV，点击填写同步设置".to_string()
-        };
 
         let sync_color = if busy {
             SIDE_ACCENT
@@ -1107,10 +1095,21 @@ impl AppView {
                     div()
                         .flex_1()
                         .flex()
+                        .flex_col()
                         .items_center()
                         .justify_center()
-                        .text_color(rgb(TEXT_FAINT))
-                        .child("选择一篇笔记开始阅读"),
+                        .gap(px(8.))
+                        .child(
+                            img(ImageSource::Image(home_app_icon()))
+                                .size(px(56.))
+                                .flex_none(),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(rgb(TEXT_FAINT))
+                                .child(home_app_label()),
+                        ),
                 )
                 .into_any_element();
         };
@@ -1620,11 +1619,13 @@ impl AppView {
                                 // its own 34px page padding (also leaves room
                                 // for the gutter `+` / drag handle).
                                 div()
+                                    .id("wysiwyg-editor")
                                     .w_full()
                                     .px(px(36.))
                                     .flex()
                                     .flex_col()
                                     .items_center()
+                                    .context_menu(editor_context_menu(ed.clone()))
                                     .child(
                                         div()
                                             .w_full()
@@ -2590,8 +2591,220 @@ fn render_sync_result(res: &joplin_core::sync::engine::SyncResult) -> AnyElement
         .into_any_element()
 }
 
+/// App icon for the empty workspace page, decoded once from the bundled PNG.
+fn home_app_icon() -> std::sync::Arc<Image> {
+    const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
+    static ICON: std::sync::OnceLock<std::sync::Arc<Image>> = std::sync::OnceLock::new();
+    ICON.get_or_init(|| std::sync::Arc::new(Image::from_bytes(ImageFormat::Png, ICON_PNG.to_vec())))
+        .clone()
+}
+
+/// App name and version shown on the empty workspace page.
+fn home_app_label() -> String {
+    format!("Joplin RS v{}", env!("CARGO_PKG_VERSION"))
+}
+
 /// Context-menu entry with the red "danger" tint for destructive actions.
 fn markdown_editor_popup_item(label: &'static str, danger: bool) -> gpui_kit::component::menu::PopupMenuItem {
     let item = gpui_kit::component::menu::PopupMenuItem::new(label);
     if danger { item.danger() } else { item }
+}
+
+/// Right-click menu for the WYSIWYG editor: Cut / Copy / Paste / Select All,
+/// wired to the editor's clipboard and selection actions. Cut and Copy are
+/// disabled while there is no selection; Cut and Paste are disabled when the
+/// document is read-only.
+fn editor_context_menu(
+    ed: Entity<markdown_editor::BlockEditorState>,
+) -> impl Fn(
+    gpui_kit::component::menu::PopupMenu,
+    &mut Window,
+    &mut Context<gpui_kit::component::menu::PopupMenu>,
+) -> gpui_kit::component::menu::PopupMenu
++ 'static {
+    move |menu, _, cx| {
+        let (has_selection, readonly) =
+            ed.read_with(cx, |state, _| (state.has_selection(), state.is_readonly()));
+        menu.item(
+            markdown_editor_popup_item("剪切", false)
+                .disabled(readonly || !has_selection)
+                .on_click(editor_menu_action(
+                    ed.clone(),
+                    markdown_editor::BlockEditorState::cut_selection,
+                )),
+        )
+        .item(
+            markdown_editor_popup_item("复制", false)
+                .disabled(!has_selection)
+                .on_click(editor_menu_action(
+                    ed.clone(),
+                    markdown_editor::BlockEditorState::copy_selection,
+                )),
+        )
+        .item(
+            markdown_editor_popup_item("粘贴", false)
+                .disabled(readonly)
+                .on_click(editor_menu_action(
+                    ed.clone(),
+                    markdown_editor::BlockEditorState::paste_from_clipboard,
+                )),
+        )
+        .separator()
+        .item(
+            markdown_editor_popup_item("全选", false).on_click(editor_menu_action(
+                ed.clone(),
+                markdown_editor::BlockEditorState::select_all,
+            )),
+        )
+    }
+}
+
+/// Click handler for a WYSIWYG context-menu entry: run the clipboard or
+/// selection action on the editor, then hand focus back to it.
+fn editor_menu_action(
+    ed: Entity<markdown_editor::BlockEditorState>,
+    run: fn(&mut markdown_editor::BlockEditorState, &mut Context<markdown_editor::BlockEditorState>),
+) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+    move |_: &ClickEvent, window, cx| {
+        ed.update(cx, |state, cx| {
+            run(state, cx);
+            state.focus(window, cx);
+        });
+    }
+}
+
+#[cfg(test)]
+mod editor_menu_tests {
+    use super::editor_context_menu;
+    use gpui_kit as gpui;
+    use gpui_kit::component::menu::ContextMenuExt as _;
+    use gpui_kit::{
+        AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
+        MouseButton, ParentElement as _, Render, Styled as _, TestAppContext, VisualTestContext,
+        Window, div, point, px,
+    };
+    use markdown_editor::{BlockEditor, BlockEditorState, BlockPosition, BlockSelection};
+
+    struct MenuHarness(Entity<BlockEditorState>);
+
+    impl Render for MenuHarness {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(
+                div()
+                    .id("wysiwyg-editor")
+                    .w(px(600.))
+                    .h(px(300.))
+                    .px(px(36.))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .context_menu(editor_context_menu(self.0.clone()))
+                    .child(BlockEditor::new(&self.0)),
+            )
+        }
+    }
+
+    fn draw(cx: &mut VisualTestContext) {
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+        });
+    }
+
+    fn harness<'a>(
+        cx: &'a mut TestAppContext,
+        source: &str,
+    ) -> (Entity<BlockEditorState>, &'a mut VisualTestContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            markdown_editor::init(cx);
+        });
+        let source = source.to_string();
+        let (root, cx) = cx.add_window_view(move |window, cx| {
+            MenuHarness(cx.new(|cx| {
+                BlockEditorState::new(window, cx).with_source(&source)
+            }))
+        });
+        let editor = root.read_with(cx, |root, _| root.0.clone());
+        cx.update(|window, cx| {
+            editor.update(cx, |state, cx| state.focus(window, cx));
+        });
+        draw(cx);
+        (editor, cx)
+    }
+
+    /// Right-click inside the WYSIWYG editor opens the clipboard menu, and
+    /// choosing its first entry (剪切) cuts the selected text.
+    #[gpui::test]
+    fn right_click_in_wysiwyg_editor_opens_clipboard_menu(cx: &mut TestAppContext) {
+        let (editor, cx) = harness(cx, "alpha beta gamma");
+        editor.update(cx, |state, cx| {
+            let id = state.model().document().leaves().next().unwrap().id();
+            state
+                .set_selection(
+                    BlockSelection::Text {
+                        anchor: BlockPosition::new(id, 6),
+                        head: BlockPosition::new(id, 10),
+                    },
+                    cx,
+                )
+                .unwrap();
+        });
+        draw(cx);
+
+        let press = point(px(100.), px(60.));
+        cx.simulate_mouse_down(press, MouseButton::Right, Default::default());
+        cx.simulate_mouse_up(press, MouseButton::Right, Default::default());
+        cx.run_until_parked();
+        draw(cx);
+
+        // The first menu entry sits inside the menu's content padding.
+        let item = point(press.x + px(30.), press.y + px(17.));
+        cx.simulate_mouse_move(item, None, Default::default());
+        cx.simulate_click(item, Default::default());
+        cx.run_until_parked();
+
+        assert_eq!(
+            editor.read_with(cx, |state, _| state.source()),
+            "alpha  gamma"
+        );
+        assert_eq!(
+            cx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+            Some("beta")
+        );
+        assert!(
+            cx.update(|window, cx| {
+                editor.read(cx).focus_handle(cx).is_focused(window)
+            }),
+            "focus returns to the editor"
+        );
+    }
+
+    /// With only a caret, Cut is disabled, so choosing that entry changes
+    /// neither the document nor the clipboard.
+    #[gpui::test]
+    fn right_click_with_caret_only_leaves_document_untouched(cx: &mut TestAppContext) {
+        let (editor, cx) = harness(cx, "alpha beta gamma");
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string("sentinel".into()));
+
+        let press = point(px(100.), px(60.));
+        cx.simulate_mouse_down(press, MouseButton::Right, Default::default());
+        cx.simulate_mouse_up(press, MouseButton::Right, Default::default());
+        cx.run_until_parked();
+        draw(cx);
+
+        let item = point(press.x + px(30.), press.y + px(17.));
+        cx.simulate_mouse_move(item, None, Default::default());
+        cx.simulate_click(item, Default::default());
+        cx.run_until_parked();
+
+        assert_eq!(
+            editor.read_with(cx, |state, _| state.source()),
+            "alpha beta gamma"
+        );
+        assert_eq!(
+            cx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+            Some("sentinel")
+        );
+    }
 }

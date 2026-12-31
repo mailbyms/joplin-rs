@@ -131,6 +131,9 @@ fn main() {
         .with_assets(gpui_kit::assets::Assets)
         .run(|cx| {
             gpui_kit::init(cx);
+            // Built-in component text (e.g. the source editor's context menu)
+            // follows the app's Chinese UI.
+            gpui_kit::component::set_locale("zh-CN");
             markdown_editor::init(cx);
             syntax::install_text_defaults(cx);
             cx.bind_keys([
