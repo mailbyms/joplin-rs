@@ -1,17 +1,36 @@
 [workspace]
 resolver = "3"
 members = ["crates/joplin-core", "crates/joplin-markdown-editor", "crates/joplin-gpui"]
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.5.1"
 edition = "2024"
 
 [profile.release]
-opt-level = "s"
+opt-level = "z"
 lto = true
 codegen-units = 1
 strip = true
-panic = "unwind"
+panic = "abort"
 
 [profile.dev]
 opt-level = 1
+
+# Vendored copies of dependencies with size-oriented patches:
+# - gpui: trim unused image codecs
+# - gpui_platform_{windows,macos,apple}, gpui_renderer_d3d11: matching image codecs
+#   (macOS keeps TIFF for clipboard compatibility)
+# - gpui-kit-assets: keep only the default component icon bundle
+# - typst*: drop bibliography, WebAssembly plugins, hyphenation and HTML/SVG export
+[patch.crates-io]
+gpui = { path = "vendor/gpui" }
+gpui_platform_windows = { path = "vendor/gpui_platform_windows" }
+gpui_renderer_d3d11 = { path = "vendor/gpui_renderer_d3d11" }
+gpui_platform_macos = { path = "vendor/gpui_platform_macos" }
+gpui_platform_apple = { path = "vendor/gpui_platform_apple" }
+gpui-kit-assets = { path = "vendor/gpui-kit-assets" }
+typst = { path = "vendor/typst" }
+typst-library = { path = "vendor/typst-library" }
+typst-layout = { path = "vendor/typst-layout" }
+typst-realize = { path = "vendor/typst-realize" }
