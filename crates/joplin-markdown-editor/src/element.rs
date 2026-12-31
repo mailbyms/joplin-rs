@@ -806,21 +806,7 @@ impl Element for EditorRoot {
                 .collect()
         };
         // Node selection (a table, code block, …): the blocks' laid-out area.
-        let selected_area = state.model.selected_blocks().and_then(|(parent, range)| {
-            let doc = &state.model.doc;
-            let ids = doc.children(parent).get(range)?.to_vec();
-            let frame = frame.borrow();
-            frame
-                .leaves
-                .iter()
-                .filter(|leaf| {
-                    let path = doc.path(leaf.info.block);
-                    ids.iter()
-                        .any(|id| *id == leaf.info.block || path.contains(id))
-                })
-                .map(|leaf| leaf.layout_bounds())
-                .reduce(|a, b| a.union(&b))
-        });
+        let selected_area = state.selected_block_bounds();
 
         window.handle_input(
             &focus,
@@ -951,11 +937,24 @@ impl Element for EditorRoot {
             });
         });
         let entity = self.state.clone();
-        window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+        // The move handler is a window-wide listener, so it also fires while
+        // the pointer is over overlays painted above the editor (the gutter
+        // `+` menu, code language menu, slash menu, app modals). Those set
+        // `HitboxBehavior::BlockMouse` (`occlude`), which drops the editor
+        // from the hover hit test; ignore moves over them so the gutter
+        // handle underneath does not chase the pointer. Moves in the side
+        // gutter are outside the editor bounds and still update hover.
+        let move_hitbox = prepaint.hitbox.clone();
+        window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
             if phase != DispatchPhase::Bubble {
                 return;
             }
             if event.pressed_button.is_none() {
+                if !move_hitbox.is_hovered(window)
+                    && move_hitbox.bounds.contains(&event.position)
+                {
+                    return;
+                }
                 entity.update(cx, |state, cx| {
                     state.hover_at(
                         event.position,

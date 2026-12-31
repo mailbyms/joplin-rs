@@ -27,6 +27,7 @@ use gpui_kit::component::ActiveTheme as _;
 
 use super::{
     command::{CommandError, EditorCommand},
+    frame::LeafGeom,
     id::BlockId,
     inline::{ATOM_LEN, InlineAtom, InlineText},
     kind::{BlockKind, BlockKindData},
@@ -42,17 +43,29 @@ use super::{
 /// Side of the gutter buttons (`+` and the drag handle).
 const GUTTER_BTN: f32 = 20.;
 /// `+` sits this far left of the block's left edge.
-const PLUS_OFFSET: f32 = 58.;
+const PLUS_OFFSET: f32 = 66.;
 /// The drag handle sits between the `+` and the block edge: its anchor is
-/// `HANDLE_OFFSET` left of the block, leaving a 16px gap between the 20px
-/// button and the text (matching the original Crepe handle spacing).
-const HANDLE_OFFSET: f32 = 36.;
+/// `HANDLE_OFFSET` left of the block, leaving a 24px gap between the 20px
+/// button and the text.
+const HANDLE_OFFSET: f32 = 44.;
+
+/// Drag-handle dot grid: 2 columns × 3 rows of `HANDLE_DOT` dots, spaced
+/// `HANDLE_DOT_GAP` apart. Its total height is also the `+` icon's height.
+const HANDLE_DOT: f32 = 2.5;
+const HANDLE_DOT_GAP: f32 = 1.;
+const HANDLE_DOTS_H: f32 = 3. * HANDLE_DOT + 2. * HANDLE_DOT_GAP;
+/// Stroke thickness of the gutter `+` icon.
+const PLUS_STROKE: f32 = 1.5;
 
 /// Top padding inside every code block (kept in sync with `joplin-gpui`'s
 /// `markdown_text_style`). Corner controls float over the block instead of
 /// reserving a row, so this is just the normal code padding. The block's 1px
 /// border sits outside it.
 const CODE_PAD_TOP: f32 = 12.;
+/// Left padding inside a code block (reserves room for the line numbers).
+const CODE_PAD_LEFT: f32 = 44.;
+/// Bottom padding inside a code block.
+const CODE_PAD_BOTTOM: f32 = 14.;
 /// Width of the code block's border stroke.
 const CODE_BORDER: f32 = 1.;
 /// Corner control metrics shared by the language dropdown and Copy button.
@@ -938,6 +951,27 @@ impl BlockEditorState {
         out
     }
 
+    /// Painted bounds of a node selection (`BlockSelection::Blocks`): the
+    /// union of its leaves, with code blocks expanded to their full box
+    /// (padding, border and line-number gutter) instead of just their text.
+    pub(crate) fn selected_block_bounds(&self) -> Option<Bounds<Pixels>> {
+        let (parent, range) = self.model.selected_blocks()?;
+        let doc = &self.model.doc;
+        let ids = doc.children(parent).get(range)?.to_vec();
+        let frame = self.frame.borrow();
+        let content_right = frame.content.map(|c| c.right());
+        frame
+            .leaves
+            .iter()
+            .filter(|leaf| {
+                let path = doc.path(leaf.info.block);
+                ids.iter()
+                    .any(|id| *id == leaf.info.block || path.contains(id))
+            })
+            .map(|leaf| Self::block_box_bounds(leaf, doc.kind(leaf.info.block), content_right))
+            .reduce(|a, b| a.union(&b))
+    }
+
     /// Top-level block under `at`, plus the child block inside it (a list
     /// item, a quote's paragraph, …) nearest to `at`; the gutter buttons hang
     /// from that child so a long list scrolled part-way down still has its
@@ -1105,6 +1139,27 @@ impl BlockEditorState {
         out
     }
 
+    /// The painted box of a leaf's block: code blocks include their padding,
+    /// border and line-number gutter; other leaves are just their text bounds.
+    pub(crate) fn block_box_bounds(
+        leaf: &LeafGeom,
+        kind: Option<&BlockKindData>,
+        content_right: Option<Pixels>,
+    ) -> Bounds<Pixels> {
+        let b = leaf.layout_bounds();
+        if !matches!(kind, Some(BlockKindData::CodeBlock { .. })) {
+            return b;
+        }
+        let left = b.left() - px(CODE_PAD_LEFT + CODE_BORDER);
+        let top = b.top() - px(CODE_PAD_TOP + CODE_BORDER);
+        let bottom = b.bottom() + px(CODE_PAD_BOTTOM + CODE_BORDER);
+        let right = content_right
+            .filter(|r| *r > b.left())
+            .unwrap_or_else(|| b.right())
+            .max(b.left());
+        Bounds::from_corners(point(left, top), point(right, bottom))
+    }
+
     /// The code block whose box contains `at` (smallest when nested).
     fn code_block_at(&self, at: Point<Pixels>) -> Option<BlockId> {
         let frame = self.frame.borrow();
@@ -1112,19 +1167,13 @@ impl BlockEditorState {
         let mut best: Option<(BlockId, Pixels)> = None;
         for leaf in &frame.leaves {
             let block = leaf.info.block;
-            let Some(BlockKindData::CodeBlock { .. }) = self.model.doc.kind(block) else {
+            let kind = self.model.doc.kind(block);
+            let Some(BlockKindData::CodeBlock { .. }) = kind else {
                 continue;
             };
-            let b = leaf.layout_bounds();
-            let top = b.top() - px(CODE_PAD_TOP + CODE_BORDER);
-            let bottom = b.bottom() + px(15.);
-            let left = b.left() - px(45.);
-            let right = content_right
-                .filter(|r| *r > b.left())
-                .unwrap_or_else(|| b.right())
-                .max(b.left());
-            if at.x >= left && at.x <= right && at.y >= top && at.y <= bottom {
-                let height = bottom - top;
+            let box_bounds = Self::block_box_bounds(leaf, kind, content_right);
+            if box_bounds.contains(&at) {
+                let height = box_bounds.size.height;
                 if best.is_none_or(|(_, h)| height < h) {
                     best = Some((block, height));
                 }
@@ -1612,9 +1661,10 @@ pub(crate) fn paint_code_line_numbers(
         if line_h <= px(0.) {
             continue;
         }
-        let box_left = code_left - px(45.);
+        let box_left = code_left - px(CODE_PAD_LEFT + CODE_BORDER);
         let box_top = (y0 - px(CODE_PAD_TOP + CODE_BORDER)).max(visible_bounds.top());
-        let box_bottom = (text_bottom + px(15.)).min(visible_bounds.bottom());
+        let box_bottom =
+            (text_bottom + px(CODE_PAD_BOTTOM + CODE_BORDER)).min(visible_bounds.bottom());
         let gutter_right = code_left - px(6.);
         let inner_left = box_left + px(CODE_BORDER);
         let inner_top = box_top + px(CODE_BORDER);
@@ -1697,20 +1747,45 @@ pub(crate) fn render_chrome(state: &Entity<BlockEditorState>, cx: &App) -> Vec<A
                 .plus_menu
                 .as_ref()
                 .is_some_and(|menu| menu.target == target);
+            let plus_color = if open { fg } else { muted };
+            let plus_group = format!("gutter-plus-{}", target.as_u64());
+            let plus_bar = |w: f32, h: f32| {
+                div()
+                    .w(px(w))
+                    .h(px(h))
+                    .rounded(px(PLUS_STROKE / 2.))
+                    .bg(plus_color)
+                    .group_hover(plus_group.clone(), move |s| s.bg(fg))
+            };
+            let plus_icon = div()
+                .relative()
+                .w(px(HANDLE_DOTS_H))
+                .h(px(HANDLE_DOTS_H))
+                .child(
+                    plus_bar(HANDLE_DOTS_H, PLUS_STROKE)
+                        .absolute()
+                        .left(px(0.))
+                        .top(px((HANDLE_DOTS_H - PLUS_STROKE) / 2.)),
+                )
+                .child(
+                    plus_bar(PLUS_STROKE, HANDLE_DOTS_H)
+                        .absolute()
+                        .top(px(0.))
+                        .left(px((HANDLE_DOTS_H - PLUS_STROKE) / 2.)),
+                );
             let btn = div()
                 .id(("block-add", target.as_u64() as usize))
+                .group(plus_group)
                 .w(px(GUTTER_BTN))
                 .h(px(GUTTER_BTN))
                 .flex()
                 .items_center()
                 .justify_center()
                 .rounded(px(4.))
-                .when(open, |this| this.bg(hover_bg).text_color(fg))
-                .text_sm()
-                .text_color(muted)
+                .when(open, |this| this.bg(hover_bg))
                 .cursor_pointer()
-                .hover(move |s| s.bg(hover_bg).text_color(fg))
-                .child("+")
+                .hover(move |s| s.bg(hover_bg))
+                .child(plus_icon)
                 .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                     cx.stop_propagation();
                     window.focus(&focus, cx);
@@ -1727,16 +1802,6 @@ pub(crate) fn render_chrome(state: &Entity<BlockEditorState>, cx: &App) -> Vec<A
         if !is_table {
             let entity = state.clone();
             let focus = focus.clone();
-            let mut dots = Vec::with_capacity(6);
-            for _ in 0..6 {
-                dots.push(
-                    div()
-                        .w(px(2.))
-                        .h(px(2.))
-                        .rounded(px(1.))
-                        .bg(muted),
-                );
-            }
             let handle = div()
                 .id(("block-handle", target.as_u64() as usize))
                 .w(px(GUTTER_BTN))
@@ -1756,25 +1821,18 @@ pub(crate) fn render_chrome(state: &Entity<BlockEditorState>, cx: &App) -> Vec<A
                     });
                 })
                 .child(
-                    div().flex().flex_col().gap(px(1.)).children(
+                    div().flex().flex_col().gap(px(HANDLE_DOT_GAP)).children(
                         (0..3).map(|_| {
                             div()
                                 .flex()
-                                .gap(px(2.))
-                                .child(
+                                .gap(px(HANDLE_DOT_GAP))
+                                .children((0..2).map(|_| {
                                     div()
-                                        .w(px(2.5))
-                                        .h(px(2.5))
-                                        .rounded(px(1.25))
-                                        .bg(muted),
-                                )
-                                .child(
-                                    div()
-                                        .w(px(2.5))
-                                        .h(px(2.5))
-                                        .rounded(px(1.25))
-                                        .bg(muted),
-                                )
+                                        .w(px(HANDLE_DOT))
+                                        .h(px(HANDLE_DOT))
+                                        .rounded(px(HANDLE_DOT / 2.))
+                                        .bg(muted)
+                                }))
                                 .into_any_element()
                         }),
                     ),

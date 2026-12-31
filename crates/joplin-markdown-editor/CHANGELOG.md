@@ -12,6 +12,19 @@ All notable changes to this crate are documented here. The format follows
   `paste_from_clipboard` and `select_all`, so a host can wire the editor's
   clipboard and selection actions into its own context menu.
 
+### Changed
+- The gutter `+` icon is drawn as two strokes whose vertical stroke spans
+  the same height as the drag handle's dot grid, and the drag handle leaves
+  more space between itself and the block text.
+
+### Fixed
+- The block-selection box now uses a code block's painted box (padding,
+  border and line-number gutter) rather than just its text bounds, so a
+  selected list item or block ending in a code block is outlined full height.
+- Pointer moves over overlays above the editor (the gutter `+` menu, code
+  language menu, slash menu, app modals) no longer reach the editor's hover
+  tracking, so the gutter handle underneath does not chase the pointer.
+
 ## [0.7.0] - 2026-12-19
 
 ### Changed

@@ -5059,7 +5059,7 @@ fn plus_button_on_a_list_item_inserts_after_that_item(cx: &mut TestAppContext) {
     let (editor, cx) = open_with_gutter(cx, "1. first\n2. second\n3. third\n\nend");
     let second = list_item(&editor, cx, "second");
     let g = hover_gutter_beside(&editor, cx, second);
-    let plus = gpui::point(g.left() - px(48.), g.top() + px(11.));
+    let plus = gpui::point(g.left() - px(56.), g.top() + px(11.));
     cx.simulate_mouse_move(plus, None, Modifiers::none());
     draw(cx);
     cx.simulate_mouse_down(plus, MouseButton::Left, Modifiers::none());
@@ -5088,7 +5088,7 @@ fn plus_menu_click_inserts_a_heading_after_the_block(cx: &mut TestAppContext) {
         e.model().document().leaves().next().unwrap().id()
     });
     let g = hover_gutter_beside(&editor, cx, alpha);
-    let plus = gpui::point(g.left() - px(48.), g.top() + px(11.));
+    let plus = gpui::point(g.left() - px(56.), g.top() + px(11.));
     cx.simulate_mouse_move(plus, None, Modifiers::none());
     draw(cx);
     cx.simulate_mouse_down(plus, MouseButton::Left, Modifiers::none());
@@ -5109,6 +5109,67 @@ fn plus_menu_click_inserts_a_heading_after_the_block(cx: &mut TestAppContext) {
     assert_eq!(source(&editor, cx), "alpha\n\n## Title\n\nsecond");
 }
 
+/// Moving the pointer over the open gutter `+` menu is a move over the popup,
+/// not over the note underneath: the panel occludes the editor, so the
+/// underlying hover state — and with it the gutter handle — must stay where
+/// the menu was opened instead of chasing the pointer across other blocks.
+#[gpui::test]
+fn plus_menu_occludes_editor_hover(cx: &mut TestAppContext) {
+    let (editor, cx) = open_with_gutter(cx, "alpha\n\nsecond\n\nthird");
+    let alpha = editor.read_with(cx, |e, _| {
+        e.model().document().leaves().next().unwrap().id()
+    });
+    let g = hover_gutter_beside(&editor, cx, alpha);
+    let plus = gpui::point(g.left() - px(56.), g.top() + px(11.));
+    cx.simulate_mouse_move(plus, None, Modifiers::none());
+    draw(cx);
+    cx.simulate_mouse_down(plus, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(plus, MouseButton::Left, Modifiers::none());
+    draw(cx);
+    let at = editor
+        .read_with(cx, |e, _| e.plus_menu.as_ref().map(|m| m.at))
+        .expect("plus menu opens");
+    assert_eq!(editor.read_with(cx, |e, _| e.hover_block), Some(alpha));
+
+    let (second, third) = editor.read_with(cx, |e, _| {
+        let doc = e.model().document();
+        let ids: Vec<_> = doc.leaves().map(|leaf| leaf.id()).collect();
+        (ids[1], ids[2])
+    });
+    let (second_bounds, third_center) = editor.read_with(cx, |e, _| {
+        let frame = e.frame.borrow();
+        (
+            frame.leaf(second).expect("second is laid out").bounds(),
+            frame.leaf(third).expect("third is laid out").bounds().center(),
+        )
+    });
+    let menu = gpui::Bounds::new(at, gpui::size(px(224.), px(388.)));
+    // On the second block's row and inside the panel's left half.
+    let probe = gpui::point(at.x + px(100.), second_bounds.center().y);
+    assert!(second_bounds.contains(&probe), "probe {probe:?} must hit second {second_bounds:?}");
+    assert!(menu.contains(&probe), "probe {probe:?} must be over the open menu {menu:?}");
+
+    cx.simulate_mouse_move(probe, None, Modifiers::none());
+    draw(cx);
+    assert_eq!(
+        editor.read_with(cx, |e, _| e.hover_block),
+        Some(alpha),
+        "pointer moves over the popup must not re-hover the editor underneath"
+    );
+
+    // Outside the panel (to its right) the editor regains the pointer and
+    // hover follows it again.
+    let outside = gpui::point(at.x + px(400.), third_center.y);
+    assert!(!menu.contains(&outside));
+    cx.simulate_mouse_move(outside, None, Modifiers::none());
+    draw(cx);
+    assert_eq!(
+        editor.read_with(cx, |e, _| e.hover_block),
+        Some(third),
+        "moves outside the popup still update the editor hover"
+    );
+}
+
 #[gpui::test]
 fn plus_menu_keyboard_selects_code_block_and_tab_jumps_groups(cx: &mut TestAppContext) {
     let (editor, cx) = open_with_gutter(cx, "alpha");
@@ -5116,7 +5177,7 @@ fn plus_menu_keyboard_selects_code_block_and_tab_jumps_groups(cx: &mut TestAppCo
         e.model().document().leaves().next().unwrap().id()
     });
     let g = hover_gutter_beside(&editor, cx, alpha);
-    let plus = gpui::point(g.left() - px(48.), g.top() + px(11.));
+    let plus = gpui::point(g.left() - px(56.), g.top() + px(11.));
     cx.simulate_mouse_move(plus, None, Modifiers::none());
     draw(cx);
     cx.simulate_mouse_down(plus, MouseButton::Left, Modifiers::none());
@@ -5159,7 +5220,7 @@ fn dragging_a_list_item_handle_reorders_that_item(cx: &mut TestAppContext) {
     let (editor, cx) = open_with_gutter(cx, "1. first\n2. second\n3. third\n\nend");
     let second = list_item(&editor, cx, "second");
     let g = hover_gutter_beside(&editor, cx, second);
-    let handle = gpui::point(g.left() - px(26.), g.top() + px(11.));
+    let handle = gpui::point(g.left() - px(34.), g.top() + px(11.));
     cx.simulate_mouse_move(handle, None, Modifiers::none());
     draw(cx);
     cx.simulate_mouse_down(handle, MouseButton::Left, Modifiers::none());
@@ -5171,6 +5232,52 @@ fn dragging_a_list_item_handle_reorders_that_item(cx: &mut TestAppContext) {
     assert_eq!(
         source(&editor, cx),
         "1. first\n2. third\n3. second\n\nend"
+    );
+}
+
+/// Clicking a list item's handle selects it. When the item ends in a code
+/// block, the selection box must reach the bottom of the code block's painted
+/// box (padding included), not stop at the text bounds of its last line.
+#[gpui::test]
+fn block_selection_covers_a_trailing_code_block(cx: &mut TestAppContext) {
+    let (editor, cx) = open_with_gutter(
+        cx,
+        "1. first\n2. second\n\n   para\n\n   ```\n   let x = 1;\n   ```\n\nend",
+    );
+    let second = list_item(&editor, cx, "second");
+    let g = hover_gutter_beside(&editor, cx, second);
+    let handle = gpui::point(g.left() - px(34.), g.top() + px(11.));
+    cx.simulate_mouse_down(handle, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(handle, MouseButton::Left, Modifiers::none());
+    draw(cx);
+    let (selected, is_item, code_text_bottom) = editor.read_with(cx, |e, _| {
+        let selected = e.selected_block_bounds().expect("handle click selects the item");
+        let doc = &e.model().doc;
+        let frame = e.frame.borrow();
+        let code = frame
+            .leaves
+            .iter()
+            .find(|leaf| {
+                matches!(
+                    doc.kind(leaf.info.block),
+                    Some(crate::kind::BlockKindData::CodeBlock { .. })
+                )
+            })
+            .expect("the item's code block is laid out");
+        (
+            selected,
+            e.model().selection().clone(),
+            code.layout_bounds().bottom(),
+        )
+    });
+    assert!(
+        matches!(is_item, crate::selection::BlockSelection::Blocks { anchor, .. } if anchor == second),
+        "the clicked handle selects the list item: {is_item:?}"
+    );
+    assert!(
+        selected.bottom() >= code_text_bottom + px(14.),
+        "selection bottom {:?} must include the code block's bottom padding (text bottom {code_text_bottom:?})",
+        selected.bottom()
     );
 }
 
