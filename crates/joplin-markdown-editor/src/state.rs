@@ -6,8 +6,8 @@ use std::{cell::RefCell, ops::Range, rc::Rc};
 
 use gpui::{
     App, AppContext, Bounds, ClipboardItem, Context, Entity, EntityInputHandler, EventEmitter,
-    FocusHandle, Focusable, KeyBinding, Pixels, Point, SharedString, Subscription, UTF16Selection,
-    Window, actions,
+    FocusHandle, Focusable, Hitbox, KeyBinding, Pixels, Point, SharedString, Subscription,
+    UTF16Selection, Window, actions,
 };
 
 use super::{
@@ -422,6 +422,10 @@ pub struct BlockEditorState {
     /// A scroll left the hover hit test to refresh once the frame covers the
     /// new viewport.
     pub(crate) hover_after_scroll: std::cell::Cell<bool>,
+    /// The hover-sensing hitbox inserted by the latest prepaint (the editor
+    /// plus its left gutter). The deferred post-scroll hover refresh checks
+    /// it so a pointer over an occluding overlay does not update hover.
+    pub(crate) hover_probe: Rc<RefCell<Option<Hitbox>>>,
     /// The caret moved and should be scrolled into view after layout.
     pub(crate) reveal: std::cell::Cell<bool>,
     /// While revealing, put the caret's line at the top of the viewport
@@ -521,6 +525,7 @@ impl BlockEditorState {
             last_scroll_offset: RefCell::new(None),
             code_scroll_handles: RefCell::default(),
             hover_after_scroll: std::cell::Cell::new(false),
+            hover_probe: Rc::new(RefCell::new(None)),
             reveal: Default::default(),
             reveal_at_top: Default::default(),
             marked: None,
@@ -1642,6 +1647,11 @@ impl BlockEditorState {
     /// The url of the link under the mouse, if any (D14 hover).
     pub fn hovered_link(&self) -> Option<&SharedString> {
         self.hovered_link.as_ref()
+    }
+
+    /// The top-level block currently showing the gutter (`+` / drag handle).
+    pub fn hovered_block(&self) -> Option<BlockId> {
+        self.hover_block
     }
 
     pub(crate) fn hover_at(&mut self, at: Point<Pixels>, secondary: bool, cx: &mut Context<Self>) {

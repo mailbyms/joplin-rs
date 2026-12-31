@@ -11,6 +11,8 @@ All notable changes to this crate are documented here. The format follows
 - `BlockEditorState::has_selection`, `copy_selection`, `cut_selection`,
   `paste_from_clipboard` and `select_all`, so a host can wire the editor's
   clipboard and selection actions into its own context menu.
+- `BlockEditorState::hovered_block`, exposing the block that currently shows
+  the gutter handle.
 
 ### Changed
 - The gutter `+` icon is drawn as two strokes whose vertical stroke spans
@@ -24,6 +26,10 @@ All notable changes to this crate are documented here. The format follows
 - Pointer moves over overlays above the editor (the gutter `+` menu, code
   language menu, slash menu, app modals) no longer reach the editor's hover
   tracking, so the gutter handle underneath does not chase the pointer.
+- Hover tracking now uses a hitbox covering the editor plus its left gutter,
+  so overlays over the gutter area (e.g. the outline drawer hanging over the
+  note body) occlude hover even where the pointer is outside the editor's own
+  bounds; the post-scroll hover refresh skips occluded pointers too.
 
 ## [0.7.0] - 2026-12-19
 

@@ -36,9 +36,9 @@ cargo test -p joplin-gpui scan_real_notes -- --ignored --nocapture
 
 ```bash
 # 1. 更新 Cargo.toml 的 version 并提交（workflow 文件要先在 main 上，tag 才会用到它）
-git commit -am "chore(release): 0.5.4" && git push
+git commit -am "chore(release): 0.5.5" && git push
 # 2. 打标签并推送，触发发布
-git tag v0.5.4 && git push origin v0.5.4
+git tag v0.5.5 && git push origin v0.5.5
 ```
 
 发布产物：

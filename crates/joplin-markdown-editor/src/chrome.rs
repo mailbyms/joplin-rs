@@ -20,7 +20,7 @@ use gpui::{
     AnyElement, App, Bounds, ClipboardItem, Context, Entity, Hsla, InteractiveElement,
     IntoElement, MouseButton, ParentElement, Pixels, Point, SharedString, SharedUri,
     StatefulInteractiveElement, Styled, TextAlign, TextRun, Window, anchored, deferred, div, fill,
-    point, px, rgb,
+    point, px, rgb, size,
 };
 use gpui_kit::base::text::editor_host::ImageNode;
 use gpui_kit::component::ActiveTheme as _;
@@ -48,6 +48,24 @@ const PLUS_OFFSET: f32 = 66.;
 /// `HANDLE_OFFSET` left of the block, leaving a 24px gap between the 20px
 /// button and the text.
 const HANDLE_OFFSET: f32 = 44.;
+/// Pointer reach left of a block that still counts as hovering it: the `+`
+/// button's left edge plus a small margin.
+pub(crate) const HOVER_REACH: f32 = PLUS_OFFSET + 10.;
+/// Vertical slop around a block row that still counts as hovering it.
+pub(crate) const HOVER_SLOP: f32 = 2.;
+
+/// The window-space area in which the pointer hovers blocks laid out inside
+/// `bounds`: the block area plus the left gutter controls and the row slop
+/// that `top_block_at` accepts.
+pub(crate) fn hover_region(bounds: Bounds<Pixels>) -> Bounds<Pixels> {
+    Bounds::new(
+        point(bounds.left() - px(HOVER_REACH), bounds.top() - px(HOVER_SLOP)),
+        size(
+            bounds.size.width + px(HOVER_REACH),
+            bounds.size.height + px(HOVER_SLOP * 2.),
+        ),
+    )
+}
 
 /// Drag-handle dot grid: 2 columns × 3 rows of `HANDLE_DOT` dots, spaced
 /// `HANDLE_DOT_GAP` apart. Its total height is also the `+` icon's height.
@@ -992,10 +1010,10 @@ impl BlockEditorState {
             let Some(b) = self.block_bounds_borrowed(&frame, top) else {
                 continue;
             };
-            if at.x >= b.left() - px(PLUS_OFFSET + 10.)
+            if at.x >= b.left() - px(HOVER_REACH)
                 && at.x <= b.right()
-                && at.y >= b.top() - px(2.)
-                && at.y <= b.bottom() + px(2.)
+                && at.y >= b.top() - px(HOVER_SLOP)
+                && at.y <= b.bottom() + px(HOVER_SLOP)
             {
                 let dist = (at.y - (b.top() + px(10.))).abs();
                 if best.is_none_or(|(_, d)| dist < d) {

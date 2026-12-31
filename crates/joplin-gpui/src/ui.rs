@@ -8,12 +8,15 @@ use crate::{
     ToggleMode, ViewSource, ViewWysiwyg,
 };
 use chrono::{Datelike, Local, TimeZone, Timelike};
+use gpui_kit::base::{ResizeHandleRenderer, ResizeHandleState};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Editor, Input, InputState};
 use gpui_kit::component::menu::ContextMenuExt;
+use gpui_kit::component::resizable::{h_resizable, resizable_panel};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use joplin_core::model::{Folder, NoteSummary};
+use std::rc::Rc;
 
 // Paint layers for `deferred` overlays (higher draws on top). The editor uses
 // 1 for block handles and code-block buttons and 4 for its popup menus; the
@@ -246,6 +249,50 @@ fn modal_card() -> Div {
 
 // ------------------------------------------------------------------ drag
 
+/// Column widths of the three-pane shell: sidebar, note list.
+const SIDEBAR_W: f32 = 232.;
+const NOTE_LIST_W: f32 = 320.;
+const SIDEBAR_MIN_W: f32 = 160.;
+const SIDEBAR_MAX_W: f32 = 420.;
+const NOTE_LIST_MIN_W: f32 = 220.;
+const NOTE_LIST_MAX_W: f32 = 520.;
+const WORKSPACE_MIN_W: f32 = 320.;
+
+/// Appearance of the dividers between the shell columns. The resting hairline
+/// is each panel's own right border, so only the hover/drag pill is painted
+/// on top of it (centred on the boundary, straddling the two panels).
+fn column_divider_appearance() -> ResizeHandleRenderer {
+    Rc::new(|handle, _window, _cx| {
+        let (height, opacity) = match handle.state() {
+            ResizeHandleState::Idle => (px(0.), 0.),
+            ResizeHandleState::Hovered => (px(20.), 0.35),
+            ResizeHandleState::Pressed => (px(28.), 0.6),
+            ResizeHandleState::Dragging => (px(44.), 0.9),
+        };
+        Some(
+            div()
+                .flex_none()
+                .flex()
+                .w(px(1.))
+                .h_full()
+                .items_center()
+                .when(height > px(0.), |line| {
+                    line.child(
+                        div()
+                            .flex_none()
+                            .w(px(3.))
+                            .h(height)
+                            .ml(px(-1.))
+                            .rounded(px(1.5))
+                            .bg(rgb(ACCENT))
+                            .opacity(opacity),
+                    )
+                })
+                .into_any_element(),
+        )
+    })
+}
+
 #[derive(Clone)]
 pub struct NoteDrag {
     pub id: String,
@@ -467,13 +514,30 @@ impl AppView {
         let sidebar = self.render_sidebar(cx);
         let list = self.render_note_list(cx);
         let workspace = self.render_workspace(window, cx);
-        let body = div()
-            .flex_1()
-            .min_h_0()
-            .flex()
-            .child(sidebar)
-            .child(list)
-            .child(workspace);
+        // Three columns separated by draggable dividers. The two side columns
+        // keep their width when the window resizes; the workspace takes the
+        // remaining space.
+        let body = h_resizable("shell-columns")
+            .with_handle_appearance(column_divider_appearance())
+            .child(
+                resizable_panel()
+                    .size(px(SIDEBAR_W))
+                    .size_range(px(SIDEBAR_MIN_W)..px(SIDEBAR_MAX_W))
+                    .fixed()
+                    .child(sidebar),
+            )
+            .child(
+                resizable_panel()
+                    .size(px(NOTE_LIST_W))
+                    .size_range(px(NOTE_LIST_MIN_W)..px(NOTE_LIST_MAX_W))
+                    .fixed()
+                    .child(list),
+            )
+            .child(
+                resizable_panel()
+                    .size_range(px(WORKSPACE_MIN_W)..Pixels::MAX)
+                    .child(workspace),
+            );
         let mut shell = div().size_full().flex().flex_col();
         // On Windows/Linux gpui does not draw the platform menu bar; the
         // in-app AppMenuBar renders the same menus at the top of the window.
@@ -496,7 +560,9 @@ impl AppView {
                     )),
             );
         }
-        shell.child(body).into_any_element()
+        shell
+            .child(div().flex_1().min_h_0().w_full().flex().child(body))
+            .into_any_element()
     }
 
     fn render_sidebar(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -747,15 +813,14 @@ impl AppView {
             );
 
         div()
-            .w(px(232.))
-            .flex_none()
-            .h_full()
+            .size_full()
             .flex()
             .flex_col()
             .bg(rgb(BG_SIDE))
             .border_r_1()
             .border_color(rgb(SIDE_BORDER))
             .text_color(rgb(SIDE_TEXT))
+            .debug_selector(|| "shell-sidebar".into())
             .child(nav)
             .child(footer)
             .into_any_element()
@@ -1065,14 +1130,13 @@ impl AppView {
             .child(count_label);
 
         div()
-            .w(px(320.))
-            .flex_none()
-            .h_full()
+            .size_full()
             .flex()
             .flex_col()
             .bg(rgb(BG_LIST))
             .border_r_1()
             .border_color(rgb(BORDER))
+            .debug_selector(|| "shell-notelist".into())
             .child(head)
             .child(scroll)
             .child(foot)
@@ -2806,5 +2870,272 @@ mod editor_menu_tests {
             cx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
             Some("sentinel")
         );
+    }
+}
+
+#[cfg(test)]
+mod app_outline_tests {
+    use crate::app::{AppView, Selection, ViewMode};
+    use gpui_kit as gpui;
+    use gpui_kit::{Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px};
+
+    fn draw(cx: &mut VisualTestContext) {
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            let _ = window.draw(cx);
+            window.simulate_next_frame(cx);
+        });
+    }
+
+    fn move_to(cx: &mut VisualTestContext, x: f32, y: f32) {
+        cx.simulate_mouse_move(point(px(x), px(y)), None, Modifiers::none());
+        draw(cx);
+    }
+
+    fn click(cx: &mut VisualTestContext, x: f32, y: f32) {
+        let p = point(px(x), px(y));
+        cx.simulate_mouse_move(p, None, Modifiers::none());
+        draw(cx);
+        cx.simulate_mouse_down(p, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_up(p, MouseButton::Left, Modifiers::none());
+        draw(cx);
+        draw(cx);
+    }
+
+    /// The outline drawer hangs over the note body. Moving the pointer across
+    /// the drawer — including its left edge that overhangs the editor's gutter
+    /// (outside the editor's own bounds) — must not start hovering the blocks
+    /// underneath and pop up the gutter handle.
+    #[gpui::test]
+    fn outline_panel_blocks_editor_hover(cx: &mut TestAppContext) {
+        let dir =
+            std::env::temp_dir().join(format!("joplin-rs-outline-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        unsafe {
+            std::env::set_var(joplin_core::paths::DATA_DIR_ENV, &dir);
+        }
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            markdown_editor::init(cx);
+        });
+        let body = "# sublime text\n\nSoftware\n\n1. 安装插件，先安装 package control\n\nend"
+            .to_string();
+        let body_for_view = body.clone();
+        let body_for_editor = body.clone();
+        let (view, cx) = cx.add_window_view(move |window, cx| {
+            let mut v = AppView::new(window, cx);
+            let editor = crate::editor::create_wysiwyg_editor(&body_for_editor, window, cx);
+            editor.update(cx, |state, _| {
+                state.set_scroll_handle(v.editor_scroll.clone());
+            });
+            v.wysiwyg_editor = Some(editor);
+            v.active = Some(joplin_core::model::Note {
+                id: "n1".into(),
+                title: "sublime text".into(),
+                body: body_for_view,
+                parent_id: String::new(),
+                created_time: 0,
+                updated_time: 0,
+                is_todo: 0,
+                todo_completed: 0,
+                markup_language: 1,
+                tags: vec!["Software".into()],
+            });
+            v.rendered = Some(joplin_core::model::RenderedNote {
+                html: String::new(),
+                word_count: 20,
+                char_count: 100,
+                outline: vec![
+                    joplin_core::model::OutlineItem {
+                        level: 1,
+                        text: "sublime text".into(),
+                        anchor: String::new(),
+                    },
+                    joplin_core::model::OutlineItem {
+                        level: 2,
+                        text: "(无标题)".into(),
+                        anchor: String::new(),
+                    },
+                    joplin_core::model::OutlineItem {
+                        level: 2,
+                        text: "(无标题)".into(),
+                        anchor: String::new(),
+                    },
+                ],
+            });
+            v.stats = Some(joplin_core::model::Stats {
+                notes: 1,
+                trash_notes: 0,
+                folders: 0,
+                resources: 0,
+                tags: 0,
+                data_dir: String::new(),
+                work_db: String::new(),
+                work_db_bytes: 0,
+                synced_at: 0,
+            });
+            v.bootstrap = Some(joplin_core::commands::Bootstrap {
+                ok: true,
+                error: None,
+                data_dir: String::new(),
+                version: "test".into(),
+                stats: None,
+            });
+            v.selection = Selection::All;
+            v.view_mode = ViewMode::Wysiwyg;
+            v
+        });
+        let editor = view.read_with(cx, |v, _| v.wysiwyg_editor.clone().unwrap());
+        draw(cx);
+        draw(cx);
+        draw(cx);
+        let hovered = |editor: &gpui::Entity<markdown_editor::BlockEditorState>,
+                       cx: &VisualTestContext| editor.read_with(cx, |e, _| e.hovered_block());
+
+        // Hovering the left gutter beside the first block shows its handle
+        // while the drawer is closed.
+        move_to(cx, 800., 120.);
+        assert!(
+            hovered(&editor, cx).is_some(),
+            "the gutter beside a block still hovers that block"
+        );
+        // Moving onto the note title leaves the editor and clears the handle.
+        move_to(cx, 700., 52.);
+        assert!(
+            hovered(&editor, cx).is_none(),
+            "moving onto the title clears the editor hover"
+        );
+
+        // Clicking the title opens the outline drawer at the click position:
+        // 700..880 in window space, covering the editor's left edge at 840.
+        click(cx, 700., 52.);
+        assert!(view.read_with(cx, |v, _| v.outline_open), "outline opens");
+        for x in [720., 780., 820., 860.] {
+            move_to(cx, x, 120.);
+            assert!(
+                hovered(&editor, cx).is_none(),
+                "pointer at ({x}, 120) over the outline drawer must not hover the editor"
+            );
+        }
+
+        // Closing the drawer restores gutter hover.
+        click(cx, 700., 52.);
+        assert!(
+            !view.read_with(cx, |v, _| v.outline_open),
+            "outline closes"
+        );
+        move_to(cx, 800., 120.);
+        assert!(
+            hovered(&editor, cx).is_some(),
+            "closing the drawer restores the gutter hover"
+        );
+    }
+
+    #[gpui::test]
+    fn shell_columns_resize_by_dragging_dividers(cx: &mut TestAppContext) {
+        let dir = std::env::temp_dir().join(format!(
+            "joplin-rs-columns-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        unsafe {
+            std::env::set_var(joplin_core::paths::DATA_DIR_ENV, &dir);
+        }
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            markdown_editor::init(cx);
+        });
+        let (view, cx) = cx.add_window_view(move |window, cx| {
+            let mut v = AppView::new(window, cx);
+            v.stats = Some(joplin_core::model::Stats {
+                notes: 1,
+                trash_notes: 0,
+                folders: 0,
+                resources: 0,
+                tags: 0,
+                data_dir: String::new(),
+                work_db: String::new(),
+                work_db_bytes: 0,
+                synced_at: 0,
+            });
+            v.bootstrap = Some(joplin_core::commands::Bootstrap {
+                ok: true,
+                error: None,
+                data_dir: String::new(),
+                version: "test".into(),
+                stats: None,
+            });
+            v.selection = Selection::All;
+            v.view_mode = ViewMode::Wysiwyg;
+            v
+        });
+        draw(cx);
+        draw(cx);
+        draw(cx);
+
+        let sidebar0 = cx.debug_bounds("shell-sidebar").expect("sidebar laid out");
+        let list0 = cx.debug_bounds("shell-notelist").expect("note list laid out");
+        assert!(
+            (sidebar0.size.width - px(232.)).as_f32().abs() < 2.,
+            "sidebar starts at 232, got {:?}",
+            sidebar0.size.width
+        );
+        assert!(
+            (list0.size.width - px(320.)).as_f32().abs() < 2.,
+            "note list starts at 320, got {:?}",
+            list0.size.width
+        );
+
+        // Drag the sidebar | note-list divider so the sidebar's right edge
+        // lands at x = 300 (the sidebar starts at 232, so it gains 68px and
+        // the note list gives them up).
+        let y = sidebar0.origin.y + px(200.);
+        let edge = sidebar0.right() - px(2.);
+        cx.simulate_mouse_down(point(edge, y), MouseButton::Left, Modifiers::none());
+        draw(cx);
+        cx.simulate_mouse_move(point(px(300.), y), Some(MouseButton::Left), Modifiers::none());
+        draw(cx);
+        cx.simulate_mouse_up(point(px(300.), y), MouseButton::Left, Modifiers::none());
+        draw(cx);
+        draw(cx);
+
+        let sidebar1 = cx.debug_bounds("shell-sidebar").expect("sidebar laid out");
+        assert!(
+            (sidebar1.size.width - px(300.)).as_f32().abs() < 2.,
+            "sidebar follows the drag to 300, got {:?}",
+            sidebar1.size.width
+        );
+        let list1 = cx.debug_bounds("shell-notelist").expect("note list laid out");
+        assert!(
+            (list1.size.width - px(252.)).as_f32().abs() < 2.,
+            "note list gives up the sidebar's width and lands at 252, got {:?}",
+            list1.size.width
+        );
+
+        // Drag the note-list | workspace divider so the note list narrows to
+        // 240px; the sidebar has to keep its width.
+        let edge2 = list1.right() - px(2.);
+        let target = list1.left() + px(240.);
+        cx.simulate_mouse_down(point(edge2, y), MouseButton::Left, Modifiers::none());
+        draw(cx);
+        cx.simulate_mouse_move(point(target, y), Some(MouseButton::Left), Modifiers::none());
+        draw(cx);
+        cx.simulate_mouse_up(point(target, y), MouseButton::Left, Modifiers::none());
+        draw(cx);
+        draw(cx);
+
+        let list2 = cx.debug_bounds("shell-notelist").expect("note list laid out");
+        assert!(
+            (list2.size.width - px(240.)).as_f32().abs() < 2.,
+            "note list follows the drag to 240, got {:?}",
+            list2.size.width
+        );
+        let sidebar2 = cx.debug_bounds("shell-sidebar").expect("sidebar laid out");
+        assert!(
+            (sidebar2.size.width - px(300.)).as_f32().abs() < 2.,
+            "resizing the note list leaves the sidebar alone, got {:?}",
+            sidebar2.size.width
+        );
+        let _ = view;
     }
 }

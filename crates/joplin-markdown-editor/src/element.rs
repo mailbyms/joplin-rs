@@ -549,6 +549,11 @@ struct EditorRoot {
 
 pub(crate) struct Prepaint {
     hitbox: Hitbox,
+    /// Covers the editor plus the left gutter controls: the area where the
+    /// pointer is considered to hover a block. A separate hitbox (not the
+    /// editor's own bounds) so an occluding overlay in front of the gutter
+    /// hides it too, while pointer moves over the gutter buttons still count.
+    hover_probe: Hitbox,
 }
 
 impl EditorRoot {
@@ -736,8 +741,18 @@ impl Element for EditorRoot {
                     self.state.read(cx).hover_after_scroll.set(true);
                 } else {
                     let state = self.state.clone();
+                    let hover_probe = self.state.read(cx).hover_probe.clone();
                     window.on_next_frame(move |window, cx| {
                         let at = window.mouse_position();
+                        // The pointer may sit over an overlay in front of the
+                        // editor (a popup menu, the outline drawer): the
+                        // content scrolling underneath must not claim it.
+                        let occluded = hover_probe.borrow().as_ref().is_some_and(|hitbox| {
+                            hitbox.bounds.contains(&at) && !hitbox.is_hovered_at(at, window)
+                        });
+                        if occluded {
+                            return;
+                        }
                         state.update(cx, |state, cx| state.refresh_hover(at, cx));
                     });
                 }
@@ -745,8 +760,13 @@ impl Element for EditorRoot {
         } else {
             child.prepaint(window, cx);
         }
+        let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+        let hover_probe =
+            window.insert_hitbox(super::chrome::hover_region(bounds), HitboxBehavior::Normal);
+        *self.state.read(cx).hover_probe.borrow_mut() = Some(hover_probe.clone());
         Prepaint {
-            hitbox: window.insert_hitbox(bounds, HitboxBehavior::Normal),
+            hitbox,
+            hover_probe,
         }
     }
 
@@ -939,19 +959,20 @@ impl Element for EditorRoot {
         let entity = self.state.clone();
         // The move handler is a window-wide listener, so it also fires while
         // the pointer is over overlays painted above the editor (the gutter
-        // `+` menu, code language menu, slash menu, app modals). Those set
-        // `HitboxBehavior::BlockMouse` (`occlude`), which drops the editor
-        // from the hover hit test; ignore moves over them so the gutter
-        // handle underneath does not chase the pointer. Moves in the side
-        // gutter are outside the editor bounds and still update hover.
-        let move_hitbox = prepaint.hitbox.clone();
+        // `+` menu, code language menu, slash menu, the app's outline drawer,
+        // modals). Those set `HitboxBehavior::BlockMouse` (`occlude`), which
+        // drops `hover_probe` from the hover hit test; ignore moves over them
+        // so the gutter handle underneath does not chase the pointer. The
+        // probe reaches left of the editor over the gutter buttons, which are
+        // not occluding, so hovering them keeps the handle alive.
+        let move_probe = prepaint.hover_probe.clone();
         window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
             if phase != DispatchPhase::Bubble {
                 return;
             }
             if event.pressed_button.is_none() {
-                if !move_hitbox.is_hovered(window)
-                    && move_hitbox.bounds.contains(&event.position)
+                if move_probe.bounds.contains(&event.position)
+                    && !move_probe.is_hovered(window)
                 {
                     return;
                 }
