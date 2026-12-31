@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/joplin-core", "crates/joplin-markdown-editor", "crates/joplin-gpui"]
 
 [workspace.package]
-version = "0.5.0"
+version = "0.5.1"
 edition = "2024"
 
 [profile.release]
