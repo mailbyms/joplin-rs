@@ -92,7 +92,14 @@ jobs:
 
       # 产出 target/release/bundle/macos/Joplin RS.app 与 target/release/Joplin-RS-<version>.dmg
       - name: Package .app and .dmg
-        run: bash scripts/package-macos.sh
+        shell: bash
+        run: |
+          set -o pipefail
+          if ! bash scripts/package-macos.sh 2>&1 | tee package-macos.log; then
+            # 失败时把最后 15 行转成 annotation，便于直接定位（页面可见，也可从 GitHub API 读取）
+            tail -n 15 package-macos.log | sed 's/^/::error::/'
+            exit 1
+          fi
 
       - name: Stage artifact
         run: |
