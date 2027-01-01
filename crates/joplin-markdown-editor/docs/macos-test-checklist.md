@@ -3,6 +3,12 @@
 For a real Mac; CI runs on Linux and cannot press macOS-only bindings. Run the
 story with a scratch document:
 
+> **Modifier convention:** in the app and the block editor, primary shortcuts
+> use Command (⌘), not Ctrl (⌘N/⌘S/⌘F/⌘E/⌘Q, ⌘B/I, ⇧⌘E for inline code,
+> ⌘K, ⌘Z/⇧⌘Z, ⌘C/X/V, ⌘Backspace/⌘Delete, ⌘←/→, ⌘↑/↓, ⌘⌥arrows). The
+> Ctrl+A/E/D/H/K entries in section 1 are the extra Cocoa emacs text keys
+> macOS keeps alongside ⌘; they do not replace the Command shortcuts.
+
 ```sh
 cat > /tmp/qa.md <<'MD'
 # Heading one

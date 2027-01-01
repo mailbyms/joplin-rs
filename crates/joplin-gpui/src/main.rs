@@ -110,17 +110,66 @@ fn register_global_actions(cx: &mut App) {
         }
     }
 
+    // Quit must also work after the window has been closed: macOS keeps the
+    // app alive without windows, in which case the stored window handle is
+    // stale and updating it fails. The view's quit handler flushes pending
+    // edits before quitting; fall back to a direct quit when it is unreachable.
+    cx.on_action(|_: &QuitApp, cx: &mut App| {
+        cx.defer(|cx| {
+            let target = cx
+                .try_global::<AppTargets>()
+                .map(|targets| (targets.view.clone(), targets.window));
+            let handled = target.is_some_and(|(view, window)| {
+                window
+                    .update(cx, |_, window, cx| {
+                        view.update(cx, |app, cx| app.quit(window, cx));
+                    })
+                    .is_ok()
+            });
+            if !handled {
+                cx.quit();
+            }
+        });
+    });
+
     bind::<NewNote>(cx, AppView::new_note);
     bind::<SaveAndSync>(cx, save_and_sync);
     bind::<FocusSearch>(cx, focus_search);
     bind::<ToggleMode>(cx, toggle_mode);
-    bind::<QuitApp>(cx, AppView::quit);
     bind::<ViewSource>(cx, AppView::menu_view_source);
     bind::<ViewWysiwyg>(cx, AppView::menu_view_wysiwyg);
     bind::<SyncNow>(cx, AppView::menu_sync_now);
     bind::<SyncPreview>(cx, AppView::menu_sync_preview);
     bind::<SyncSettings>(cx, AppView::menu_sync_settings);
     bind::<About>(cx, AppView::menu_about);
+}
+
+/// Binds the app-level shortcuts.
+///
+/// macOS uses Command (⌘) for application shortcuts while Windows/Linux use
+/// Ctrl. Registering `ctrl-*` on macOS means ⌘Q/⌘N/⌘S never match any action
+/// and the native menu items also lose their ⌘ equivalents.
+fn bind_app_keys(cx: &mut App) {
+    #[cfg(target_os = "macos")]
+    {
+        cx.bind_keys([
+            KeyBinding::new("cmd-n", NewNote, None),
+            KeyBinding::new("cmd-s", SaveAndSync, None),
+            KeyBinding::new("cmd-f", FocusSearch, None),
+            KeyBinding::new("cmd-e", ToggleMode, None),
+            KeyBinding::new("cmd-q", QuitApp, None),
+        ]);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        cx.bind_keys([
+            KeyBinding::new("ctrl-n", NewNote, None),
+            KeyBinding::new("ctrl-s", SaveAndSync, None),
+            KeyBinding::new("ctrl-f", FocusSearch, None),
+            KeyBinding::new("ctrl-e", ToggleMode, None),
+            KeyBinding::new("ctrl-q", QuitApp, None),
+        ]);
+    }
 }
 
 fn main() {
@@ -136,13 +185,7 @@ fn main() {
             gpui_kit::component::set_locale("zh-CN");
             markdown_editor::init(cx);
             syntax::install_text_defaults(cx);
-            cx.bind_keys([
-                KeyBinding::new("ctrl-n", NewNote, None),
-                KeyBinding::new("ctrl-s", SaveAndSync, None),
-                KeyBinding::new("ctrl-f", FocusSearch, None),
-                KeyBinding::new("ctrl-e", ToggleMode, None),
-                KeyBinding::new("ctrl-q", QuitApp, None),
-            ]);
+            bind_app_keys(cx);
             #[cfg(target_os = "macos")]
             cx.set_menus(build_menus());
             register_global_actions(cx);

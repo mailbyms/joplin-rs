@@ -106,7 +106,7 @@ fn mark_shortcuts_toggle_stored_and_range_marks(cx: &mut TestAppContext) {
     type_text(cx, "d");
     assert_eq!(source(&editor, cx), "ab**c***d*");
     // Range toggle: select "ab" and make it code.
-    keys(cx, "home shift-right shift-right M-e");
+    keys(cx, "home shift-right shift-right M-shift-e");
     assert_eq!(source(&editor, cx), "`ab`**c***d*");
 }
 
@@ -1682,7 +1682,7 @@ fn inline_mark_rules_do_not_fire_in_code_or_on_padding(cx: &mut TestAppContext) 
 
 #[gpui::test]
 fn inline_code_shortcut_button_paste_and_marks(cx: &mut TestAppContext) {
-    // Cmd/Ctrl-E over a selection.
+    // Cmd/Ctrl-Shift-E over a selection.
     let (editor, cx) = open(cx, "a x b");
     editor.update(cx, |e, cx| {
         let id = e.model().document().leaves().next().unwrap().id();
@@ -1695,7 +1695,7 @@ fn inline_code_shortcut_button_paste_and_marks(cx: &mut TestAppContext) {
         )
         .unwrap();
     });
-    keys(cx, "M-e");
+    keys(cx, "M-shift-e");
     assert_eq!(source(&editor, cx), "a `x` b");
     // The story toolbar button runs the same command.
     editor.update(cx, |e, cx| {

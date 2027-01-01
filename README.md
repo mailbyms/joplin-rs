@@ -36,9 +36,9 @@ cargo test -p joplin-gpui scan_real_notes -- --ignored --nocapture
 
 ```bash
 # 1. 更新 Cargo.toml 的 version 并提交（workflow 文件要先在 main 上，tag 才会用到它）
-git commit -am "chore(release): 0.5.5" && git push
+git commit -am "chore(release): 0.5.6" && git push
 # 2. 打标签并推送，触发发布
-git tag v0.5.5 && git push origin v0.5.5
+git tag v0.5.6 && git push origin v0.5.6
 ```
 
 发布产物：
@@ -74,7 +74,8 @@ git tag v0.5.5 && git push origin v0.5.5
 - PDF 导出（Typst 0.15 进程内排版）：A4、页眉（标题·笔记本·时间）、页脚页码、标题书签、表格/列表/引用/代码块/链接/图片（含 `:/id` 资源）；中文字体读取系统字体。
 - 菜单：文件（新建笔记、退出）、视图（源码、打字机）、工具（立即同步、同步预演、同步设置…）、帮助（关于）；macOS 走系统菜单栏，Windows/Linux 使用应用内菜单栏（`AppMenuBar`，支持 Alt/F10 键操作），菜单动作与快捷键/侧栏共用同一套处理。
 - 单实例：重复启动立即退出并把已有 `Joplin RS` 窗口恢复到前台（Windows 命名互斥量）。
-- 保存防抖（约 0.9 秒）并在切换笔记/模式、关闭窗口、退出、同步前强制落盘；`Ctrl+N` 新建、`Ctrl+S` 保存并同步、`Ctrl+F` 搜索、`Ctrl+E` 切换模式、`Ctrl+Q` 退出。
+- 保存防抖（约 0.9 秒）并在切换笔记/模式、关闭窗口、退出、同步前强制落盘；`Ctrl+N` 新建、`Ctrl+S` 保存并同步、`Ctrl+F` 搜索、`Ctrl+E` 切换模式、`Ctrl+Q` 退出。macOS 下应用级快捷键使用 Command（`⌘N` / `⌘S` / `⌘F` / `⌘E` / `⌘Q`）替代 Ctrl。
+- 编辑器内部快捷键同样按平台区分：macOS 使用 `⌘B` / `⌘I` / `⇧⌘E`（行内代码）/ `⌘K`（链接）等；`Ctrl+A/E/K/D/H` 仅作为 macOS 原生 Cocoa 文本键保留，且都有对应的 Command 键（`⌘←/→`、`⌘⌫/⌘⌦` 等）。
 
 ## 已知限制
 

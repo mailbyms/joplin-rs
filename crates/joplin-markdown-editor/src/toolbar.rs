@@ -69,10 +69,15 @@ pub(crate) fn style_label(kind: Option<BlockKind>) -> &'static str {
 }
 
 fn shortcut(key: &str) -> String {
-    if cfg!(target_os = "macos") {
-        format!("⌘{}", key.to_uppercase())
-    } else {
-        format!("Ctrl+{}", key.to_uppercase())
+    let (shift, key) = match key.strip_prefix("shift-") {
+        Some(rest) => (true, rest),
+        None => (false, key),
+    };
+    match (cfg!(target_os = "macos"), shift) {
+        (true, false) => format!("⌘{}", key.to_uppercase()),
+        (true, true) => format!("⇧⌘{}", key.to_uppercase()),
+        (false, false) => format!("Ctrl+{}", key.to_uppercase()),
+        (false, true) => format!("Ctrl+Shift+{}", key.to_uppercase()),
     }
 }
 
@@ -192,7 +197,7 @@ impl RenderOnce for EditorToolbar {
         );
         let code = mark(
             "md-toolbar-code",
-            format!("Inline code ({})", shortcut("e")),
+            format!("Inline code ({})", shortcut("shift-e")),
             MarkKind::Code,
             code,
             ICON_CODE,

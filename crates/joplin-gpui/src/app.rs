@@ -51,7 +51,7 @@ pub enum Modal {
     ConfirmDelete(NoteSummary),
     ConfirmPurgeNote(NoteSummary),
     ConfirmEmptyTrash(usize),
-    /// Ctrl+K in the typewriter view: edit or remove the link at the caret.
+    /// Cmd/Ctrl+K in the typewriter view: edit or remove the link at the caret.
     LinkPrompt { input: Entity<InputState> },
     /// The caption (alt text) of an image block was clicked.
     ImageCaptionPrompt { block: BlockId, input: Entity<InputState> },
@@ -154,7 +154,13 @@ impl AppView {
         };
         let state = Arc::new(state);
         let images = ResourceImages::new(state.clone());
-        let search_input = cx.new(|cx| InputState::new(window, cx).placeholder("搜索  Ctrl+F"));
+        // Match the platform's shortcut modifier shown in the menu/about box.
+        let search_placeholder = if cfg!(target_os = "macos") {
+            "搜索  ⌘F"
+        } else {
+            "搜索  Ctrl+F"
+        };
+        let search_input = cx.new(|cx| InputState::new(window, cx).placeholder(search_placeholder));
         let title_input = cx.new(|cx| InputState::new(window, cx).placeholder("无标题笔记"));
         let folder_input = cx.new(|cx| InputState::new(window, cx).placeholder("笔记本名称"));
 

@@ -142,21 +142,22 @@ highlighting features. The editor's `gpui-fast` feature forwards to
 forward is optional. Cargo features are additive: any dependency that
 still enables `gpui-pre` can bring upstream GPUI into the build.
 
-Keys (Cmd instead of Ctrl on macOS): Enter, Backspace/Delete, arrows,
-Home/End, Ctrl+Home/End (document start/end), Shift to select, Ctrl+A,
-Ctrl+B/I/E (bold, italic, code), Ctrl+K (edit link), Ctrl+Alt+0 (normal
-text: the block, or each selected block, becomes a paragraph; Backspace at the
-start of a heading, a Backspace/Delete that empties it, and Enter in an empty
-heading do the same), Ctrl+Z / Ctrl+Shift+Z
-(or Ctrl+Y), Ctrl+C/X/V, Ctrl+Shift+V (plain paste), Tab/Shift+Tab (indent
-list items, move between table cells), Shift+Enter (soft break, also in a
-table cell). In a table (caret or cell selection): Ctrl+Alt+Left/Right insert
-a column left/right, Ctrl+Alt+Up/Down insert a row above/below, and
-Ctrl+Alt+Backspace deletes the selected column(s) when whole columns are
+Keys. **macOS uses Command (⌘) for every primary shortcut; Windows and Linux
+use Ctrl.** Enter, Backspace/Delete, arrows, Home/End, Cmd/Ctrl+Home/End
+(document start/end), Shift to select, Cmd/Ctrl+A, Cmd/Ctrl+B/I (bold,
+italic), Cmd/Ctrl+Shift+E (code), Cmd/Ctrl+K (edit link), Cmd/Ctrl+Alt+0 (normal text: the block,
+or each selected block, becomes a paragraph; Backspace at the start of a
+heading, a Backspace/Delete that empties it, and Enter in an empty heading do
+the same), Cmd/Ctrl+Z / Cmd/Ctrl+Shift+Z (or Ctrl+Y on Windows/Linux),
+Cmd/Ctrl+C/X/V, Cmd/Ctrl+Shift+V (plain paste), Tab/Shift+Tab (indent list
+items, move between table cells), Shift+Enter (soft break, also in a table
+cell). In a table (caret or cell selection): Cmd/Ctrl+Alt+Left/Right insert a
+column left/right, Cmd/Ctrl+Alt+Up/Down insert a row above/below, and
+Cmd/Ctrl+Alt+Backspace deletes the selected column(s) when whole columns are
 selected, otherwise the current row(s) (never the header row). Hovering a table
 shows a grip above the column and left of the row; clicking it selects that
-column / row and opens a menu (insert, delete, column alignment). Cmd/Ctrl-click a link emits `LinkClicked`; the editor never
-opens a browser.
+column / row and opens a menu (insert, delete, column alignment). Cmd/Ctrl-click
+a link emits `LinkClicked`; the editor never opens a browser.
 
 Drag to reorder (D22): drag a table by the small square handle at its
 top-left corner, or a code block by the strip left of it (the pointer becomes
@@ -169,10 +170,12 @@ macOS, Ctrl+Backspace / Ctrl+Delete elsewhere (word motion is Option+arrows /
 Ctrl+arrows). macOS also has Cmd+Backspace / Cmd+Delete (delete to the start /
 end of the visual line; in a code block, of the code line), Cmd+Left/Right and
 Shift (visual line start / end, like Home/End), Option+Up/Down and Shift (block
-start / end; Ctrl+Up/Down and Shift on Windows/Linux), and the Cocoa emacs keys Ctrl+A/E (and Shift), Ctrl+D/H (delete
-forward / back) and Ctrl+K (delete to the line end; no kill ring). With a
-selection, every delete key removes just the selection. At the start of a
-block, word and line deletes act as Backspace (join, lift, heading to
+start / end; Ctrl+Up/Down and Shift on Windows/Linux). On macOS the Cocoa emacs
+keys Ctrl+A/E (and Shift), Ctrl+D/H (delete forward / back) and Ctrl+K (delete
+to the line end; no kill ring) are kept **in addition** to the Command
+shortcuts above; they are standard macOS text-field keys, not a substitute for
+⌘. With a selection, every delete key removes just the selection. At the start
+of a block, word and line deletes act as Backspace (join, lift, heading to
 paragraph); at its end, forward ones act as Delete. In a table cell they stay
 in the cell and do nothing at its edges. A run of word deletes is one undo
 step (separate from plain Backspace/Delete); a line delete is its own.

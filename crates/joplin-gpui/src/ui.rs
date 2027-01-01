@@ -2010,7 +2010,11 @@ impl AppView {
                         div()
                             .text_size(px(12.))
                             .text_color(rgb(TEXT_FAINT))
-                            .child("快捷键：Ctrl+N 新建 · Ctrl+S 保存并同步 · Ctrl+F 搜索 · Ctrl+E 切换源码 / 打字机"),
+                            .child(if cfg!(target_os = "macos") {
+                                "快捷键：⌘N 新建 · ⌘S 保存并同步 · ⌘F 搜索 · ⌘E 切换源码 / 打字机"
+                            } else {
+                                "快捷键：Ctrl+N 新建 · Ctrl+S 保存并同步 · Ctrl+F 搜索 · Ctrl+E 切换源码 / 打字机"
+                            }),
                     )
                     .child(
                         div().flex().justify_end().child(

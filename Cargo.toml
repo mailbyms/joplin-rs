@@ -4,7 +4,7 @@ members = ["crates/joplin-core", "crates/joplin-markdown-editor", "crates/joplin
 exclude = ["vendor"]
 
 [workspace.package]
-version = "0.5.5"
+version = "0.5.6"
 edition = "2024"
 
 [profile.release]

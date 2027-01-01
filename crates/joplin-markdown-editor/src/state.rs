@@ -200,7 +200,9 @@ pub(crate) fn init(cx: &mut App) {
         KeyBinding::new("ctrl-y", Redo, ctx),
         KeyBinding::new(platform_key!("cmd", "b"), ToggleBold, ctx),
         KeyBinding::new(platform_key!("cmd", "i"), ToggleItalic, ctx),
-        KeyBinding::new(platform_key!("cmd", "e"), ToggleCode, ctx),
+        // Shift+E rather than plain E: hosts (including joplin-rs) use
+        // Cmd/Ctrl+E to switch between source and WYSIWYG modes.
+        KeyBinding::new(platform_key!("cmd", "shift-e"), ToggleCode, ctx),
         KeyBinding::new(platform_key!("cmd", "k"), EditLink, ctx),
         // "Normal text": the block (or each selected block) becomes a paragraph.
         KeyBinding::new(platform_key!("cmd", "alt-0"), NormalText, ctx),
