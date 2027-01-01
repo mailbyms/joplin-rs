@@ -36,15 +36,15 @@ cargo test -p joplin-gpui scan_real_notes -- --ignored --nocapture
 
 ```bash
 # 1. 更新 Cargo.toml 的 version 并提交（workflow 文件要先在 main 上，tag 才会用到它）
-git commit -am "chore(release): 0.5.6" && git push
+git commit -am "chore(release): 0.5.7" && git push
 # 2. 打标签并推送，触发发布
-git tag v0.5.6 && git push origin v0.5.6
+git tag v0.5.7 && git push origin v0.5.7
 ```
 
 发布产物：
 
 - `Joplin-RS-<version>-windows-x64.exe`：Windows 可执行文件，图标已由 `build.rs` 内嵌。
-- `Joplin-RS-<version>-macos-arm64.dmg`：打开后把 `Joplin RS` 拖入 Applications。当前为 ad-hoc 签名、未公证，首次打开需**右键 → 打开**（或执行 `xattr -dr com.apple.quarantine "/Applications/Joplin RS.app"`）。
+- `Joplin-RS-<version>-macos-arm64.dmg`：打开后把 `Joplin RS` 拖入 Applications。`.app` 与 `.dmg` 均以 ad-hoc 身份签名（workflow 的 `CODESIGN_IDENTITY: "-"` 传入 `scripts/package-macos.sh`，签名后 `codesign --verify --deep --strict` 校验）；未做公证，首次打开仍需**右键 → 打开**。若提示「已损坏」，执行 `xattr -cr "/Applications/Joplin RS.app"` 后再打开；要彻底消除 Gatekeeper 提示需改用 Developer ID 签名并 `notarytool` 公证。
 
 工具链在 `rust-toolchain.toml` 中固定为 `nightly-2026-12-30`（与 workflow 中 `dtolnay/rust-toolchain` 的 `toolchain` 输入保持一致），不会每次拉取最新 nightly，保证本地与 CI 可复现。
 

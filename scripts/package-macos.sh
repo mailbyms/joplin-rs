@@ -11,6 +11,10 @@ OUT_DIR="$ROOT/target/release"
 APP="$OUT_DIR/bundle/macos/$APP_NAME.app"
 DMG="$OUT_DIR/Joplin-RS-$VERSION.dmg"
 
+# 签名身份：默认 ad-hoc（"-"，无需证书）；CI 通过 workflow 的 CODESIGN_IDENTITY 传入，
+# 需要正式分发时可在本地/CI 改为 Developer ID 身份再加公证
+SIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
+
 TMP_ICONS=""
 STAGING=""
 trap '[[ -n "$TMP_ICONS" ]] && rm -rf "$TMP_ICONS"; [[ -n "$STAGING" ]] && rm -rf "$STAGING"' EXIT
@@ -88,13 +92,18 @@ cat > "$APP/Contents/Info.plist" <<EOF
 </plist>
 EOF
 
-# 本地分发用 ad-hoc 签名；正式分发需替换为 Developer ID 并做公证
-codesign --force --deep --sign - "$APP"
-codesign --verify --deep --strict "$APP"
+# 签名前清掉可能从构建/下载带入的扩展属性，避免签名后属性变化导致校验失败
+xattr -cr "$APP" 2>/dev/null || true
+
+# ad-hoc 签名（默认 "-"）：--deep 覆盖 bundle 内所有可执行代码，--identifier 固定 bundle id；
+# 正式分发需换 Developer ID 并用 notarytool 公证，否则首次打开仍会被 Gatekeeper 拦截
+codesign --force --deep --sign "$SIGN_IDENTITY" --identifier "$BUNDLE_ID" "$APP"
+codesign --verify --deep --strict --verbose=2 "$APP"
 
 # 在 dmg 中提供 Applications 快捷方式，便于拖拽安装
+# 用 ditto 而不是 cp -R 复制，保留权限、符号链接与扩展属性，避免复制时破坏已签名 bundle
 STAGING="$(mktemp -d)"
-cp -R "$APP" "$STAGING/"
+ditto "$APP" "$STAGING/$APP_NAME.app"
 ln -s /Applications "$STAGING/Applications"
 
 # GitHub macOS runner 上 hdiutil create 偶发 "Resource busy"（actions/runner-images#7522），失败后重试
@@ -110,5 +119,9 @@ for attempt in 1 2 3 4 5; do
   echo "hdiutil create 第 $attempt 次失败，2 秒后重试…" >&2
   sleep 2
 done
+
+# 对 dmg 本身也做 ad-hoc 签名，避免分发后磁盘映像校验失败
+codesign --force --sign "$SIGN_IDENTITY" "$DMG"
+codesign --verify --verbose=2 "$DMG"
 
 echo "已生成: $DMG"

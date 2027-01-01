@@ -65,6 +65,9 @@ jobs:
   build-macos:
     name: macOS (arm64)
     runs-on: macos-latest
+    env:
+      # ad-hoc 签名身份（"-" = ad-hoc，不需要证书）；scripts/package-macos.sh 的 .app 与 .dmg 都使用它
+      CODESIGN_IDENTITY: "-"
     steps:
       - uses: actions/checkout@v5
 
