@@ -110,10 +110,10 @@ fn register_global_actions(cx: &mut App) {
         }
     }
 
-    // Quit must also work after the window has been closed: macOS keeps the
-    // app alive without windows, in which case the stored window handle is
-    // stale and updating it fails. The view's quit handler flushes pending
-    // edits before quitting; fall back to a direct quit when it is unreachable.
+    // Quit must also work if the window has already gone away: the stored
+    // window handle is then stale and updating it fails. The view's quit
+    // handler flushes pending edits before quitting; fall back to a direct
+    // quit when it is unreachable.
     cx.on_action(|_: &QuitApp, cx: &mut App| {
         cx.defer(|cx| {
             let target = cx
@@ -179,6 +179,10 @@ fn main() {
     gpui_kit::application()
         .with_assets(gpui_kit::assets::Assets)
         .run(|cx| {
+            // This is a single-window app: closing the window (red title-bar
+            // button or Cmd+W) should quit the app. GPUI's default keeps
+            // macOS apps alive without windows after the last one closes.
+            cx.set_quit_mode(QuitMode::LastWindowClosed);
             gpui_kit::init(cx);
             // Built-in component text (e.g. the source editor's context menu)
             // follows the app's Chinese UI.
